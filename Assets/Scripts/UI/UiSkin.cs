@@ -308,22 +308,117 @@ public static class UiSkin
         return sprite;
     }
 
+    public static readonly float GlyphSize = 45f;
+
+    // 地图节点：玻璃球 + 底部液体柔光。想退回旧的「深色圆盘 + 细彩边」只要把它改成 false。
+    public static readonly bool UseGlassNode = true;
+
+    // 单张精灵：优先按 Sprite 导入；导入类型不对时自己用贴图搭一个（和 LoadSliced 同一套兜底）
+    public static Sprite SimpleSprite(string path)
+    {
+        Sprite cached;
+        if (SpriteCache.TryGetValue(path, out cached) && cached != null) return cached;
+
+        Sprite sprite = Resources.Load<Sprite>(path);
+        if (sprite == null)
+        {
+            Texture2D tex = Resources.Load<Texture2D>(path);
+            if (tex == null) return null;
+            sprite = Sprite.Create(tex, new Rect(0f, 0f, tex.width, tex.height), new Vector2(0.5f, 0.5f), 100f);
+        }
+        SpriteCache[path] = sprite;
+        return sprite;
+    }
+
+    // 节点上的铺满整格的内层图（液体 / 外圈光）。已经存在就复用，没有就建。
+    private static Image LayerImage(Transform parent, string name)
+    {
+        Transform tr = parent.Find(name);
+        if (tr == null)
+        {
+            GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(parent, false);
+            tr = go.transform;
+        }
+
+        RectTransform rt = tr as RectTransform;
+        if (rt != null)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = Vector2.one;
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.offsetMin = Vector2.zero;
+            rt.offsetMax = Vector2.zero;
+            rt.localScale = Vector3.one;
+        }
+
+        Image img = tr.GetComponent<Image>();
+        if (img == null) img = tr.gameObject.AddComponent<Image>();
+        img.raycastTarget = false;
+        return img;
+    }
+
     public static void MapNode(GameObject nodeObj, bool accessible, bool visited, Color accent, Sprite glyph)
     {
         if (nodeObj == null) return;
 
         Image bg = nodeObj.GetComponent<Image>();
+        Sprite glass = UseGlassNode ? SimpleSprite("Art/ui_node_glass") : null;
         if (bg != null)
         {
-            float discAlpha = visited ? 0.42f : (accessible ? 0.97f : 0.80f);
-            Circle(bg, new Color(0.048f, 0.052f, 0.078f, discAlpha));
-            Outline(bg, new Color(accent.r, accent.g, accent.b,
-                visited ? 0.30f : (accessible ? 0.95f : 0.26f)), accessible ? 3f : 1.6f);
+            if (glass != null)
+            {
+                // 玻璃体是烘焙好的暗玻璃，只按状态压明度；彩色那一圈交给下面的 NodeRim
+                bg.sprite = glass;
+                bg.type = Image.Type.Simple;
+                bg.preserveAspect = true;
+                float tone = visited ? 0.62f : (accessible ? 1f : 0.80f);
+                bg.color = new Color(tone, tone, tone, visited ? 0.85f : 1f);
+
+                UnityEngine.UI.Outline ol = nodeObj.GetComponent<UnityEngine.UI.Outline>();
+                if (ol != null) ol.enabled = false;
+            }
+            else
+            {
+                float discAlpha = visited ? 0.42f : (accessible ? 0.97f : 0.80f);
+                Circle(bg, new Color(0.048f, 0.052f, 0.078f, discAlpha));
+                Outline(bg, new Color(accent.r, accent.g, accent.b,
+                    visited ? 0.30f : (accessible ? 0.95f : 0.26f)), accessible ? 3f : 1.6f);
+            }
         }
 
         // 老的三个汉字标签直接关掉，地图上不再出现文字
         TextMeshProUGUI text = nodeObj.GetComponentInChildren<TextMeshProUGUI>(true);
         if (text != null) text.gameObject.SetActive(false);
+
+        // 玻璃球里那层液体：底部荧光往上渗，越靠边越暗，正好压在玻璃内壁上。
+        // 它只负责"亮"，颜色一律走 accent，状态靠 alpha 区分。
+        if (glass != null)
+        {
+            Image liquid = LayerImage(nodeObj.transform, "NodeLiquid");
+            Sprite liquidSprite = SimpleSprite("Art/ui_node_liquid");
+            if (liquid != null && liquidSprite != null)
+            {
+                liquid.sprite = liquidSprite;
+                liquid.type = Image.Type.Simple;
+                liquid.preserveAspect = true;
+                liquid.color = new Color(accent.r, accent.g, accent.b,
+                    visited ? 0.22f : (accessible ? 0.92f : 0.30f));
+                liquid.transform.SetSiblingIndex(0);
+            }
+
+            Image rimImg = LayerImage(nodeObj.transform, "NodeRim");
+            Sprite rimSprite = SimpleSprite("Art/ui_node_rim");
+            if (rimImg != null && rimSprite != null)
+            {
+                rimImg.sprite = rimSprite;
+                rimImg.type = Image.Type.Simple;
+                rimImg.preserveAspect = true;
+                rimImg.color = new Color(accent.r, accent.g, accent.b,
+                    visited ? 0.34f : (accessible ? 0.95f : 0.30f));
+                rimImg.transform.SetAsLastSibling();
+            }
+        }
 
         Transform existing = nodeObj.transform.Find("Glyph");
         Image gi;
@@ -336,12 +431,49 @@ public static class UiSkin
             rt.anchorMax = new Vector2(0.5f, 0.5f);
             rt.pivot = new Vector2(0.5f, 0.5f);
             rt.anchoredPosition = Vector2.zero;
-            rt.sizeDelta = new Vector2(46f, 46f);
+            rt.sizeDelta = new Vector2(GlyphSize, GlyphSize);
             rt.localScale = Vector3.one;
             gi = go.GetComponent<Image>();
             gi.raycastTarget = false;
         }
         else gi = existing.GetComponent<Image>();
+
+        // 图标背后的投影：玻璃圆盘里如果只放一枚平光字形，会像贴纸；
+        // 压一层 2px 的暗影，字形才像浮在液体里。
+        Transform shadowT = nodeObj.transform.Find("GlyphShadow");
+        Image gs;
+        if (shadowT == null)
+        {
+            GameObject go = new GameObject("GlyphShadow", typeof(RectTransform), typeof(Image));
+            go.transform.SetParent(nodeObj.transform, false);
+            RectTransform rt = go.GetComponent<RectTransform>();
+            rt.anchorMin = new Vector2(0.5f, 0.5f);
+            rt.anchorMax = new Vector2(0.5f, 0.5f);
+            rt.pivot = new Vector2(0.5f, 0.5f);
+            rt.anchoredPosition = new Vector2(0f, -2f);
+            rt.sizeDelta = new Vector2(GlyphSize, GlyphSize);
+            rt.localScale = Vector3.one;
+            gs = go.GetComponent<Image>();
+            gs.raycastTarget = false;
+        }
+        else gs = shadowT.GetComponent<Image>();
+
+        if (gi != null)
+        {
+            gi.rectTransform.sizeDelta = new Vector2(GlyphSize, GlyphSize);
+            // 玻璃球里下半部是液体，图标整体抬 3px 才不像泡在液面里
+            if (glass != null) gi.rectTransform.anchoredPosition = new Vector2(0f, 3f);
+        }
+
+        if (gs != null)
+        {
+            if (gi != null) gs.transform.SetSiblingIndex(gi.transform.GetSiblingIndex());
+            if (glass != null) gs.rectTransform.anchoredPosition = new Vector2(0f, 1f);
+            gs.sprite = glyph;
+            gs.type = Image.Type.Simple;
+            gs.preserveAspect = true;
+            gs.color = new Color(0.02f, 0.03f, 0.04f, visited ? 0.30f : 0.55f);
+        }
 
         if (gi != null && glyph != null)
         {
@@ -351,6 +483,13 @@ public static class UiSkin
             gi.color = visited
                 ? new Color(Dim.r, Dim.g, Dim.b, 0.38f)
                 : (accessible ? Ink : new Color(0.78f, 0.84f, 0.84f, 0.55f));
+        }
+
+        // 外圈光最后再顶上来：图标 / 阴影是刚建的，会盖在它前面
+        if (glass != null)
+        {
+            Transform rimT = nodeObj.transform.Find("NodeRim");
+            if (rimT != null) rimT.SetAsLastSibling();
         }
     }
 

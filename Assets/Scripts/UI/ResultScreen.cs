@@ -126,7 +126,7 @@ public static class ResultScreen
         float y = 60f;
         AddRow(root.transform, "深度", depth + " / " + total, -330f, y);
         AddRow(root.transform, "清场", wins + " 次", 330f, y); y -= 46f;
-        AddRow(root.transform, "牌组", deck + " 张" + (upgraded > 0 ? " · 强 " + upgraded : ""), -330f, y);
+        AddRow(root.transform, "牌组", deck + " 张" + (upgraded > 0 ? " · 强化 " + upgraded : ""), -330f, y);
         AddRow(root.transform, "击杀", kills + " 只", 330f, y); y -= 46f;
         AddRow(root.transform, "用时", FormatTime(seconds), -330f, y);
         AddRow(root.transform, "出牌", played + " 张", 330f, y); y -= 46f;

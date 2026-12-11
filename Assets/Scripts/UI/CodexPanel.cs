@@ -117,7 +117,7 @@ public class CodexPanel : MonoBehaviour
         _content.sizeDelta = new Vector2(PanelW - 96f, 560f);
         _content.anchoredPosition = new Vector2(0f, -104f);
 
-        UiSkin.CreateText(panel, "Foot", "每场战斗结束回复已损失生命的 30% · 两职业相同",
+        UiSkin.CreateText(panel, "Foot", "战斗结束回复已损失生命的 30%（两角色相同）· 挡下伤害的 50% 存入回收值",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(1200f, 24f), 14f,
             new Color(Dim.r, Dim.g, Dim.b, 0.55f));
 
@@ -271,9 +271,9 @@ public class CodexPanel : MonoBehaviour
         if (up.Heal != def.Heal) s += "回复 " + def.Heal + " → " + up.Heal + "\n";
         if (up.Draw != def.Draw) s += "抽牌 " + def.Draw + " → " + up.Draw + "\n";
         if (up.Cost != def.Cost) s += "灵能 " + def.Cost + " → " + up.Cost + "\n";
-        if (up.SelfDamage != def.SelfDamage) s += "自伤 " + def.SelfDamage + " → " + up.SelfDamage + "\n";
+        if (up.SelfDamage != def.SelfDamage) s += "失去生命 " + def.SelfDamage + " → " + up.SelfDamage + "\n";
         if (up.GaugeDamagePercent != def.GaugeDamagePercent)
-            s += "回收 ×" + (def.GaugeDamagePercent / 100f).ToString("0.##") + " → ×"
+            s += "回收倍率 " + (def.GaugeDamagePercent / 100f).ToString("0.##") + " → "
                  + (up.GaugeDamagePercent / 100f).ToString("0.##") + "\n";
 
         return s.Length == 0 ? "这张牌没有可强化的数值" : s.TrimEnd('\n');
@@ -281,12 +281,12 @@ public class CodexPanel : MonoBehaviour
 
     private static string MetaOf(CardDef def)
     {
-        string s = def.Cost + " 灵能 · " + Mathf.Max(1, def.Duration) + " 格";
-        if (def.HitsPerTick > 0) s += " · " + def.Damage + "×" + def.HitsPerTick;
-        else if (def.Damage > 0) s += " · " + def.Damage + " 伤";
-        if (def.Block > 0) s += " · " + def.Block + " 挡";
-        if (def.Heal > 0) s += " · 回 " + def.Heal;
-        if (def.Draw > 0) s += " · 抽 " + def.Draw;
+        string s = "灵能 " + def.Cost + " · 占 " + Mathf.Max(1, def.Duration) + " 格";
+        if (def.HitsPerTick > 0) s += " · 每格伤害 " + def.Damage + "×" + def.HitsPerTick;
+        else if (def.Damage > 0) s += " · 伤害 " + def.Damage;
+        if (def.Block > 0) s += " · 格挡 " + def.Block;
+        if (def.Heal > 0) s += " · 回复 " + def.Heal;
+        if (def.Draw > 0) s += " · 抽 " + def.Draw + " 张";
         return s;
     }
 
@@ -318,9 +318,9 @@ public class CodexPanel : MonoBehaviour
             {
                 EnemyMove mv = t.Moves[m];
                 if (m > 0) moves += "\n";
-                moves += mv.Name + "　" + mv.Duration + " 格 · " + mv.Damage + " 伤 · 预警 " + mv.Lead;
+                moves += mv.Name + "：占 " + mv.Duration + " 格 · 伤害 " + mv.Damage + " · 预警 " + mv.Lead + " 格";
                 if (mv.Armor) moves += " · 霸体";
-                if (mv.Gap > 0) moves += " · 隔 " + mv.Gap;
+                if (mv.Gap > 0) moves += " · 间隔 " + mv.Gap + " 格";
             }
             UiSkin.CreateText(cell.transform, "Moves", moves, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -272f), new Vector2(214f, 180f), 12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.85f),
@@ -330,12 +330,12 @@ public class CodexPanel : MonoBehaviour
             IconTip.Attach(cell, t.Name,
                 "出场：" + LayersOf(t.Id) + "\n" +
                 (variants ? "亚种（第 5 层起 · 普通格）：\n" + VariantLines()
-                          : (t.Id == EnemyLibrary.Lord ? "首领怪不带亚种前缀" : "只在前四层出场，不带亚种前缀")));
+                          : (t.Id == EnemyLibrary.Lord ? "首领怪不带亚种前缀" : "出场层不带亚种前缀")));
         }
 
         // 两行说明：第一行是层数缩放（所有怪），第二行是亚种倍率（四只回访怪）。倍率直接从 EnemyVariants 读，不手抄。
         UiSkin.CreateText(_content, "NoteScale",
-            "十层：血量 +5%/层 · 伤害 +3.5%/层；精英格再 +8% / +3%，Boss 格 +15% / +7%",
+            "十层：血量 +3.8%/层 · 伤害 +1.5%/层；精英格再 +6% / +1.5%（第 8 层封顶），首领格 +15% / +5%",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -206f), new Vector2(1400f, 22f),
             12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
         UiSkin.CreateText(_content, "NoteVariant",
@@ -364,9 +364,9 @@ public class CodexPanel : MonoBehaviour
         {
             EnemyVariant v = all[i];
             if (i > 0) s += "\n";
-            s += v.Prefix + " 血 ×" + v.HpMul.ToString("0.00") + " 伤 ×" + v.DmgMul.ToString("0.00");
-            if (v.LeadTrim < 0) s += " 预警 −1 格";
-            else if (v.LeadTrim > 0) s += " 预警 +1 格";
+            s += v.Prefix + "：血量 ×" + v.HpMul.ToString("0.00") + " · 伤害 ×" + v.DmgMul.ToString("0.00");
+            if (v.LeadTrim < 0) s += " 预警 +" + (-v.LeadTrim) + " 格";
+            else if (v.LeadTrim > 0) s += " 预警 -" + v.LeadTrim + " 格";
         }
         return s;
     }
@@ -412,7 +412,7 @@ public class CodexPanel : MonoBehaviour
         }
 
         UiSkin.CreateText(_content, "Note",
-            "精英与首领必掉 · 普通格 20%",
+            "精英与首领必掉 · 普通格 20% 概率",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
             14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
@@ -436,7 +436,7 @@ public class CodexPanel : MonoBehaviour
         }
 
         UiSkin.CreateText(_content, "Note",
-            "出生自带一条 · 第 3 / 6 / 9 层各长一条",
+            "开局自带一条 · 第 3 / 6 / 9 层各再长一条",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
             14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
@@ -497,7 +497,7 @@ public class CodexPanel : MonoBehaviour
         }
 
         UiSkin.CreateText(_content, "Note",
-            "问号格才会读到 · 同一局不重复 · " + EventLibrary.All.Length + " 个都读过后才会再抽到看过的",
+            "只在问号格出现 · 同一局不重复 · " + EventLibrary.All.Length + " 个全部读过后才会重复",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -272f), new Vector2(1400f, 22f),
             13.5f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }

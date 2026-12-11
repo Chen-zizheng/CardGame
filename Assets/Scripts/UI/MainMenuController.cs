@@ -15,13 +15,15 @@ public class MainMenuController : MonoBehaviour
         Debug.Log("[BuildTag] " + BuildTag + " 主菜单版式已接管（若界面没变，说明跑的是旧程序集）");
 
         // 场景里 MenuPanel 被存成了 3.37 倍 + 41°，这里掰回正并重排
-        MainMenuLayout.Apply();
+        MainMenuLayoutV2.Apply();   // v2 视觉（千问4 2026-11-16）；回滚=改回 MainMenuLayout.Apply()
     }
 
     // 开始游戏按钮的功能
     public void StartGame()
     {
         Debug.Log("开始游戏！即将进入场景：" + gameSceneName);
+        // 教学只在第一次开局演：打通过之后（Tutorial.Done）重开一局直接进地图。
+        Tutorial.ResetForNewGame();
         // 开新局就等于放弃上一局：留着旧存档会让主菜单的"继续"指向一个已经不存在的角色
         SaveSystem.Delete();
         SceneManager.LoadScene(gameSceneName); // 切换到选人场景

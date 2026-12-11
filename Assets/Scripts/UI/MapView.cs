@@ -128,12 +128,13 @@ public class MapView : MonoBehaviour
     {
         if (MapManager.Instance == null || mapNodePrefab == null || mapLinePrefab == null) return;
 
-        // 回到地图 = 上一场已经结清（血量、金币、牌组都结算过了），这里是最稳的存盘点。
-        // 必须放在这里而不是 Start：Start 有可能比 MapManager 生成地图更早跑，
-        // 那时节点表还是空的，存下去的地图会是一张空图。
+        // 先开市再存盘：价格（公告、需求、上一场的砸盘）都结算完之后，
+        // 玩家才是在"知道这一层价钱"的情况下决定打哪一格，存档也才是自洽的。
+        OpenMarket();
         SaveSystem.Save();
 
         BuildMapVisuals(false);
+        ShowMarketPanel();
     }
 
     /// <summary>
@@ -146,8 +147,42 @@ public class MapView : MonoBehaviour
     public void RebuildMap()
     {
         if (MapManager.Instance == null || mapNodePrefab == null || mapLinePrefab == null) return;
+        OpenMarket();
         SaveSystem.Save();
         BuildMapVisuals(true);
+        ShowMarketPanel();
+    }
+
+    /// <summary>每层开市：先把这一层的价格结算完（幂等，同一层反复调只算一次）。</summary>
+    private void OpenMarket()
+    {
+        int seed = MapManager.Instance != null ? MapManager.Instance.mapSeed : 0;
+        if (!MarketSystem.Ready) MarketSystem.ResetForNewRun(seed);
+
+        // 读老档/直接跳层时会逐层补结算，所以这里给的是"当前要打的层"，不是+1
+        GameManager gm = GameManager.Instance;
+        MarketSystem.EnterLayer(gm != null ? gm.currentStageIndex : 1);
+    }
+
+    /// <summary>把市场面板挂到这张地图的 Canvas 上（重复调用只会替换，不会叠一摞）。</summary>
+    private void ShowMarketPanel()
+    {
+        if (canvas == null) canvas = GetComponentInParent<Canvas>();
+        if (canvas == null) canvas = Object.FindObjectOfType<Canvas>();
+        if (canvas == null || contentParent == null) return;
+
+        if (MarketPanel.Create(canvas.transform) == null) return;
+
+        // 天赋弹窗是 BuildMapVisuals 里最后建的（在地图之后、面板之前）。
+        // 面板刚插到最上层会盖住它的压暗层，而且能隔着弹窗点交易 —— 把弹窗提回最上面。
+        Transform modal = canvas.transform.Find("TalentChoice");
+        if (modal != null) modal.SetAsLastSibling();
+
+        // 面板占了右边一竖条。整张地图往左让半个面板宽，节点中心才不会被压住
+        // （ContentWidth 1240 在 1920 的屏上本来就在中间留了空，让这半个面板宽够用）。
+        Vector2 p = contentParent.anchoredPosition;
+        p.x = -MarketPanel.Width * 0.5f;
+        contentParent.anchoredPosition = p;
     }
 
     private void BuildMapVisuals(bool preserveView)
@@ -202,6 +237,9 @@ public class MapView : MonoBehaviour
             {
                 drag.JumpToBottom();
             }
+
+            // 镜头落回"你现在站的那一层"：只设一次初始位置，之后照常拖 / 缩放。
+            FocusOnCurrentProgress();
         }
 
         CreateZoomControls();
@@ -214,6 +252,58 @@ public class MapView : MonoBehaviour
         Debug.Log("【MapView】可视化地图生成完毕！层数=" + totalLayers
                   + " 适配缩放=" + fitScale.ToString("0.00")
                   + " 默认缩放=" + DefaultZoom.ToString("0.00"));
+    }
+
+    /// <summary>
+    /// 回到地图时，把镜头对到"当前该做决定的那一层"：找最上面一层还有可走节点的地方，
+    /// 取这一层的平均高度，放在视口偏下 42% 的位置（上面留出接下来的路）。
+    /// 只设一次初始位置，玩家之后照样能拖能缩 —— 不是锁镜头。
+    /// </summary>
+    private void FocusOnCurrentProgress()
+    {
+        if (drag == null || MapManager.Instance == null) return;
+
+        int totalLayers = MapManager.Instance.mapConfig.totalLayers;
+        int focusLayer = -1;
+        float focusY = 0f;
+
+        // 优先看"可走的节点"——打完一场回来，玩家要选的就是下一层
+        for (int layer = 0; layer < totalLayers; layer++)
+        {
+            List<MapNode> nodes = MapManager.Instance.GetNodesByLayer(layer);
+            float sum = 0f;
+            int count = 0;
+            foreach (MapNode node in nodes)
+            {
+                if (!node.isAccessible) continue;
+                sum += node.position.y;
+                count++;
+            }
+            if (count > 0)
+            {
+                focusLayer = layer;
+                focusY = sum / count;
+            }
+        }
+
+        // 没有可走节点（理论上只在极端老档）就退到"走过的最高一层"
+        if (focusLayer < 0)
+        {
+            for (int layer = 0; layer < totalLayers; layer++)
+            {
+                List<MapNode> nodes = MapManager.Instance.GetNodesByLayer(layer);
+                foreach (MapNode node in nodes)
+                {
+                    if (!node.isVisited) continue;
+                    focusLayer = layer;
+                    focusY = node.position.y;
+                }
+            }
+        }
+
+        if (focusLayer < 0) focusY = 0f;
+
+        drag.FocusContentY(layoutOrigin.y + focusY, 0.42f);
     }
 
     // 背景是一张暖橙色的战场图，节点直接压上去会糊成一团。
@@ -371,19 +461,44 @@ public class MapView : MonoBehaviour
 
             UiSkin.MapNode(nodeObj, nodeData.isAccessible, nodeData.isVisited, accent, UiSkin.MapGlyph(glyph));
 
+            // ---- 战斗格上写「这一格站的是谁」----
+            // 以前格子只标普通/精英/Boss，进去才知道打什么，于是"这层该打谁"没法规划，
+            // 市场系统里"打什么怪压什么价"也就成了抽盲盒。这里把名字提前亮出来。
+            // 名字必须和点进去打的那只完全一致 —— 两边都走 EnemyLibrary.NameOf，
+            // 用的是同一份盐值（层号 + 地图种子），不是各算各的。
+            if (nodeData.nodeType == MapNodeType.Normal
+                || nodeData.nodeType == MapNodeType.Elite
+                || nodeData.nodeType == MapNodeType.Boss)
+            {
+                int tier = nodeData.nodeType == MapNodeType.Boss ? 3
+                         : nodeData.nodeType == MapNodeType.Elite ? 2 : 1;
+                int mapSeed = MapManager.Instance != null ? MapManager.Instance.mapSeed : 0;
+                // 优先用格子上记的怪种；老档没补上时退回"按层数取"，至少不会显示空
+                string species = string.IsNullOrEmpty(nodeData.speciesId)
+                    ? EnemyLibrary.IdForStage(nodeData.layerIndex) : nodeData.speciesId;
+                string who = EnemyLibrary.NameOf(species, nodeData.layerIndex, tier, mapSeed);
+
+                // 走过的、够不着的都压暗：字还在（能回头看这层是什么），但不抢视线
+                float alpha = nodeData.isVisited ? 0.26f : (nodeData.isAccessible ? 0.95f : 0.55f);
+                UiSkin.CreateText(nodeObj.transform, "Species", who,
+                    new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -5f),
+                    new Vector2(176f, 18f), 12.5f, new Color(accent.r, accent.g, accent.b, alpha),
+                    TextAlignmentOptions.Center);
+            }
+
             Button btn = nodeObj.GetComponent<Button>();
             if (btn != null) btn.interactable = nodeData.isAccessible && !nodeData.isVisited;
 
-            if (nodeData.isAccessible) PulseNode(nodeObj);
+            if (nodeData.isAccessible) SheenNode(nodeObj);
         }
     }
 
-    // 可走的节点轻微呼吸：0.06 的振幅、0.9 秒一个来回，像在"闪一下"而不是抖
-    private void PulseNode(GameObject nodeObj)
+    // 可走的节点扫一道柔光（见 MapNodeSheen）：比整体缩放"呼吸"安静，也更像玻璃里在反光
+    private void SheenNode(GameObject nodeObj)
     {
         if (nodeObj == null) return;
-        if (nodeObj.GetComponent<MapNodePulse>() != null) return;
-        nodeObj.AddComponent<MapNodePulse>();
+        if (nodeObj.GetComponent<MapNodeSheen>() != null) return;
+        nodeObj.AddComponent<MapNodeSheen>();
     }
 
     /// <summary>
@@ -410,22 +525,30 @@ public class MapView : MonoBehaviour
             if (nextNode != null) nextNode.isAccessible = true;
         }
 
+        // 市场开市：踏进这一层就算"过了一层"。公告兑现、需求 +5%、空头强制平仓都在这里，
+        // 所以这一层打什么怪，是从这个开市价往下砸的 —— 价格链路必须在这之前结清。
+        // 放在点击处而不是地图显示处，是因为篝火/商店/事件格不进战斗、也不会推进 currentStageIndex。
+        if (MarketSystem.Ready) MarketSystem.EnterLayer(nodeData.layerIndex + 1);
+
         switch (nodeData.nodeType)
         {
             case MapNodeType.Normal:
                 GameManager.Instance.currentEnemyLevel = 1;
+                GameManager.Instance.currentEnemySpecies = nodeData.speciesId;
                 GameManager.Instance.currentStageIndex = nodeData.layerIndex + 1;
                 SceneManager.LoadScene("BattleScene");
                 break;
 
             case MapNodeType.Elite:
                 GameManager.Instance.currentEnemyLevel = 2;
+                GameManager.Instance.currentEnemySpecies = nodeData.speciesId;
                 GameManager.Instance.currentStageIndex = nodeData.layerIndex + 1;
                 SceneManager.LoadScene("BattleScene");
                 break;
 
             case MapNodeType.Boss:
                 GameManager.Instance.currentEnemyLevel = 3;
+                GameManager.Instance.currentEnemySpecies = nodeData.speciesId;
                 GameManager.Instance.currentStageIndex = nodeData.layerIndex + 1;
                 SceneManager.LoadScene("BattleScene");
                 break;

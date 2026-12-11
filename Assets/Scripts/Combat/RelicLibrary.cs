@@ -37,17 +37,17 @@ namespace CardCombat
         public static readonly RelicDef[] All =
         {
             new RelicDef { Id = Stopwatch, Name = "秒表", Flag = FlagStopwatch,
-                Desc = "每场战斗的第一张牌少占 1 格" },
+                Desc = "每场战斗的第一张牌少占 1 格。" },
             new RelicDef { Id = Gloves, Name = "橡胶手套", Flag = FlagGloves,
-                Desc = "所有格挡牌 +2 格挡" },
+                Desc = "格挡牌每格多挡下 2 点伤害。" },
             new RelicDef { Id = Bucket, Name = "拖把桶", Flag = FlagBucket,
-                Desc = "格挡比伤害多出来的那一格，转 1 点灵能" },
+                Desc = "挡下一击后格挡仍有富余时，回复 1 点灵能。" },
             new RelicDef { Id = Mask, Name = "防毒面具", Flag = FlagMask,
-                Desc = "开场自带 5 点格挡，持续 3 格" },
+                Desc = "战斗开始时获得 5 点格挡，持续 3 格。" },
             new RelicDef { Id = Neon, Name = "霓虹灯牌", Flag = FlagNeon,
-                Desc = "多段攻击每一段 +1 伤害" },
+                Desc = "多段攻击每段额外造成 1 点伤害。" },
             new RelicDef { Id = Invoice, Name = "结算单", Flag = FlagInvoice,
-                Desc = "战斗结束时，每点剩余灵能换 " + InvoiceGoldPerEnergy + " 补给点" },
+                Desc = "战斗结束时，每点剩余灵能兑换 " + InvoiceGoldPerEnergy + " 补给点。" },
         };
 
         public static RelicDef Get(string id)

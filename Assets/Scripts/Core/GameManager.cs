@@ -37,6 +37,9 @@ public class GameManager : MonoBehaviour
     public int totalStageCount = 10;   // 进地图时会被 MapManager 的 totalLayers 覆盖，这里只是兜底
     public int currentStageIndex;
     public int currentEnemyLevel;
+    // 点的那一格上站的是谁（EnemyLibrary 的 id）。进战斗后按这个出怪，
+    // 地图上写的名字和实际打到的那只才对得上。空 = 老存档/直接开战斗场景，退回按层数取。
+    public string currentEnemySpecies;
     public bool[] stageCleared;
 
     [Header("【本局遗物】")]
@@ -208,6 +211,7 @@ public class GameManager : MonoBehaviour
         if (stageCleared.Length > 0) stageCleared[0] = true;
         currentStageIndex = 1;
         currentEnemyLevel = 1;
+        currentEnemySpecies = null;   // 上一局剩下的怪种不许漏进新的一局
         SaveStageData();
 
         Debug.Log($"已选择角色：{currentCharacter.characterName}，游戏初始化完毕！");
@@ -217,6 +221,10 @@ public class GameManager : MonoBehaviour
         {
             MapManager.Instance.GenerateNewMap();
         }
+
+        // 6. 市场开张：基准价，公告由地图种子决定（同一张图同一层永远同一条消息）。
+        // 放在生成地图之后，因为种子是地图给的。
+        MarketSystem.ResetForNewRun(MapManager.Instance != null ? MapManager.Instance.mapSeed : 0);
     }
 
     public void AddCardToDeck(CardData newCard)

@@ -129,6 +129,7 @@ public class MapManager : MonoBehaviour
             List<MapNode> middleLayerNodes = nodesByLayer[mapConfig.totalLayers / 2];
             int randomNodeIndex = Rand(0, middleLayerNodes.Count);
             middleLayerNodes[randomNodeIndex].nodeType = MapNodeType.Shop;
+            middleLayerNodes[randomNodeIndex].speciesId = null;   // 商店格上不站怪
             Debug.Log("【保底机制触发】强制生成了一个商店！");
         }
         // ==========================================
@@ -141,7 +142,9 @@ public class MapManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 生成指定层数的节点
+    /// 生成指定层数的节点。
+    /// 节点的 x 不再"每层各自居中"，而是落在固定的几条航道上（lane）：
+    /// 上下层的点因此天然对齐成一条条竖直的路，连线不会再拧成一张网。
     /// </summary>
     private void GenerateLayer(int layerIndex)
     {
@@ -159,9 +162,29 @@ public class MapManager : MonoBehaviour
             nodeCount = Rand(mapConfig.minNodesPerLayer, mapConfig.maxNodesPerLayer + 1);
         }
 
-        // 计算节点在屏幕上的水平位置
-        float totalWidth = (nodeCount - 1) * mapConfig.nodeHorizontalSpacing;
-        float startX = -totalWidth / 2f;
+        int laneCount = Mathf.Max(1, mapConfig.laneCount);
+        nodeCount = Mathf.Clamp(nodeCount, 1, laneCount);
+        float centerLane = (laneCount - 1) * 0.5f;
+
+        // 从所有航道里随机挑 nodeCount 条，再按从左到右排序。
+        // Boss 层固定站在正中间那条航道上。
+        int[] lanes = new int[nodeCount];
+        if (layerIndex == mapConfig.bossLayerIndex)
+        {
+            lanes[0] = Mathf.RoundToInt(centerLane);
+        }
+        else
+        {
+            List<int> pool = new List<int>(laneCount);
+            for (int i = 0; i < laneCount; i++) pool.Add(i);
+            for (int i = pool.Count - 1; i > 0; i--)
+            {
+                int j = Rand(0, i + 1);
+                int tmp = pool[i]; pool[i] = pool[j]; pool[j] = tmp;
+            }
+            for (int i = 0; i < nodeCount; i++) lanes[i] = pool[i];
+            System.Array.Sort(lanes);
+        }
 
         for (int i = 0; i < nodeCount; i++)
         {
@@ -172,13 +195,16 @@ public class MapManager : MonoBehaviour
             node.isAccessible = false;
             node.connectedNodeIds = new int[0];
 
-            // 设置节点位置（居中对齐）
-            float x = startX + i * mapConfig.nodeHorizontalSpacing;
+            // 落在这条航道上，层内左右顺序和航道顺序一致
+            float x = (lanes[i] - centerLane) * mapConfig.nodeHorizontalSpacing;
             float y = layerIndex * mapConfig.layerVerticalSpacing;
             node.position = new Vector2(x, y);
 
             // 分配节点类型
             node.nodeType = GetRandomNodeType(layerIndex);
+            // 再分配这一格站的是哪只怪：同层不同格可以是不同族群，
+            // 玩家才可能在"打这只压这个价"和"打那只压那个价"之间做选择。
+            node.speciesId = AssignSpecies(layerIndex, node.nodeType, i);
 
             layerNodes.Add(node);
             allNodes.Add(node);
@@ -241,6 +267,14 @@ public class MapManager : MonoBehaviour
         }
     }
 
+    /// <summary>这一格站的是谁。非战斗格返回 null（篝火/商店/事件上不站怪）。</summary>
+    private string AssignSpecies(int layerIndex, MapNodeType type, int nodeIndex)
+    {
+        if (type != MapNodeType.Normal && type != MapNodeType.Elite && type != MapNodeType.Boss) return null;
+        int tier = type == MapNodeType.Boss ? 3 : (type == MapNodeType.Elite ? 2 : 1);
+        return CardCombat.EnemyLibrary.SpeciesForNode(layerIndex, tier, nodeIndex, mapSeed);
+    }
+
     /// <summary>
     /// 连接所有相邻层的节点
     /// </summary>
@@ -253,55 +287,65 @@ public class MapManager : MonoBehaviour
     }
 
     /// <summary>
-    /// 连接两层节点，保证100%连通性
+    /// 连接两层节点。旧做法是"每个下层节点随机连 1~2 个上层"，随机连必然交叉；
+    /// 现在按左右顺序做单调分配：把上层节点从左到右切成 L 段，第 i 个下层节点只连第 i 段。
+    /// 这样每条边都只往上、不会左右穿插，整张图变成一条条干净的航道。
+    /// 上层比下层多时一个节点会分叉，上层比下层少时几条边汇到同一格。
     /// </summary>
     private void ConnectTwoLayers(int lowerLayer, int upperLayer)
     {
         List<MapNode> lowerNodes = nodesByLayer[lowerLayer];
         List<MapNode> upperNodes = nodesByLayer[upperLayer];
+        int L = lowerNodes.Count;
+        int U = upperNodes.Count;
+        if (L <= 0 || U <= 0) return;
 
-        // 为每个下层节点随机连接1-2个上层节点
-        foreach (MapNode lowerNode in lowerNodes)
+        // 按 x 从左到右排，保证"第 i 个下层"和"第 i 段上层"是同一个方向
+        lowerNodes.Sort((a, b) => a.position.x.CompareTo(b.position.x));
+        upperNodes.Sort((a, b) => a.position.x.CompareTo(b.position.x));
+
+        List<int>[] links = new List<int>[L];
+        for (int i = 0; i < L; i++) links[i] = new List<int>();
+
+        if (U >= L)
         {
-            int connectionCount = Rand(1, Mathf.Min(2, upperNodes.Count) + 1);
-            List<int> connectedIds = new List<int>();
-
-            // 随机选择不重复的上层节点
-            while (connectedIds.Count < connectionCount)
+            // 上层更多：把上层切成 L 段，第 i 个下层连第 i 段（可能分叉出 2~3 条）
+            int baseSize = U / L;
+            int extra = U % L;
+            int cursor = 0;
+            for (int i = 0; i < L; i++)
             {
-                int randomIndex = Rand(0, upperNodes.Count);
-                int upperNodeId = upperNodes[randomIndex].nodeId;
-
-                if (!connectedIds.Contains(upperNodeId))
+                int size = baseSize + (i < extra ? 1 : 0);
+                for (int k = 0; k < size; k++)
                 {
-                    connectedIds.Add(upperNodeId);
+                    links[i].Add(upperNodes[cursor + k].nodeId);
                 }
+                cursor += size;
             }
-
-            lowerNode.connectedNodeIds = connectedIds.ToArray();
+        }
+        else
+        {
+            // 下层更多：第 i 个下层指向 floor(i*U/L)，多条边汇到同一格
+            for (int i = 0; i < L; i++)
+            {
+                int target = Mathf.Min(U - 1, Mathf.FloorToInt(i * U / (float)L));
+                links[i].Add(upperNodes[target].nodeId);
+            }
         }
 
-        // 确保所有上层节点至少有一个连接（防止出现孤立节点）
-        foreach (MapNode upperNode in upperNodes)
+        // 一点额外的跨段分叉：左节点多连一格右边那段的第一格。
+        // 只往右跨，所以边仍然是单调的，不会出现左连右、右连左的交叉。
+        for (int i = 0; i < L - 1; i++)
         {
-            bool hasConnection = false;
-            foreach (MapNode lowerNode in lowerNodes)
-            {
-                if (lowerNode.connectedNodeIds.Contains(upperNode.nodeId))
-                {
-                    hasConnection = true;
-                    break;
-                }
-            }
+            if (RandValue() >= 0.35f) continue;
+            int nextTarget = links[i + 1][0];
+            if (!links[i].Contains(nextTarget)) links[i].Add(nextTarget);
+        }
 
-            // 如果没有连接，随机找一个下层节点连接它
-            if (!hasConnection)
-            {
-                MapNode randomLowerNode = lowerNodes[Rand(0, lowerNodes.Count)];
-                List<int> newConnections = new List<int>(randomLowerNode.connectedNodeIds);
-                newConnections.Add(upperNode.nodeId);
-                randomLowerNode.connectedNodeIds = newConnections.ToArray();
-            }
+        for (int i = 0; i < L; i++)
+        {
+            links[i].Sort();
+            lowerNodes[i].connectedNodeIds = links[i].ToArray();
         }
     }
 
@@ -350,6 +394,7 @@ public class MapManager : MonoBehaviour
             s.visited = n.isVisited;
             s.accessible = n.isAccessible;
             s.links = n.connectedNodeIds;
+            s.species = n.speciesId;
             list.Add(s);
         }
         return list;
@@ -376,6 +421,7 @@ public class MapManager : MonoBehaviour
             n.isVisited = s.visited;
             n.isAccessible = s.accessible;
             n.connectedNodeIds = s.links != null ? s.links : new int[0];
+            n.speciesId = s.species;   // 老档是 null，下面统一补
 
             allNodes.Add(n);
 
@@ -390,9 +436,58 @@ public class MapManager : MonoBehaviour
             if (n.nodeId >= nextNodeId) nextNodeId = n.nodeId + 1;
         }
 
+        // 老存档没有 species 字段：按层内顺序补一只，和"重新生成一张图"用的是同一套规则。
+        // 不补的话读档后战斗会退回 IdForStage，地图上写的名字和实际打到的就对不上了。
+        foreach (var kv in nodesByLayer)
+        {
+            List<MapNode> layerNodes = kv.Value;
+            for (int i = 0; i < layerNodes.Count; i++)
+            {
+                MapNode n = layerNodes[i];
+                if (!string.IsNullOrEmpty(n.speciesId)) continue;
+                n.speciesId = AssignSpecies(n.layerIndex, n.nodeType, i);
+            }
+        }
+
+        // 老存档的节点位置是旧排版（每层各自居中、层与层错开半格），读出来就是歪的。
+        // 这里只把 x 重新铺到固定航道上，连线 / 已走 / 可走全部保留 ——
+        // 手头这一局也能立刻变整齐，不用非开新档。
+        RelayoutToLanes();
+
         if (printDebugLog)
         {
             Debug.Log("【MapManager】已还原存档地图：节点 " + allNodes.Count + " 个，种子 " + mapSeed);
+        }
+    }
+
+    /// <summary>
+    /// 把读档进来的节点重新铺到固定航道上（只改 x，不改 y / 连线 / 状态）。
+    /// 旧档的位置是按"每层自己居中"算的，层与层之间差半格，看起来就是歪七扭八的。
+    /// </summary>
+    private void RelayoutToLanes()
+    {
+        int laneCount = Mathf.Max(1, mapConfig.laneCount);
+        float centerLane = (laneCount - 1) * 0.5f;
+
+        foreach (var kv in nodesByLayer)
+        {
+            List<MapNode> layerNodes = kv.Value;
+            if (layerNodes.Count == 0) continue;
+
+            layerNodes.Sort((a, b) => a.position.x.CompareTo(b.position.x));
+            int count = layerNodes.Count;
+
+            for (int i = 0; i < count; i++)
+            {
+                // 平均铺开：1 个点放正中，2 个点放 1/4、3/4 处，依此类推
+                float lane = count == 1
+                    ? centerLane
+                    : (laneCount - 1) * (i + 0.5f) / count;
+                lane = Mathf.Clamp(lane, 0f, laneCount - 1f);
+                layerNodes[i].position = new Vector2(
+                    (lane - centerLane) * mapConfig.nodeHorizontalSpacing,
+                    layerNodes[i].position.y);
+            }
         }
     }
 

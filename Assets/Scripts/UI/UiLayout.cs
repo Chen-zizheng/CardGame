@@ -73,7 +73,7 @@ public static class MainMenuLayout
         ri.color = new Color(0.72f, 0.90f, 0.86f, 0.85f);
         ri.raycastTarget = false;
 
-        UiSkin.CreateText(parent, "TitleSub", "深渊培育所 · 一层一层往下清场",
+        UiSkin.CreateText(parent, "TitleSub", "",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 206f), new Vector2(900f, 34f),
             19f, new Color(Dim.r, Dim.g, Dim.b, 0.9f));
     }
@@ -86,8 +86,8 @@ public static class MainMenuLayout
         TextMeshProUGUI text = go.GetComponent<TextMeshProUGUI>();
         if (text != null)
         {
-            text.text = "牌局";
-            text.fontSize = 96f;
+            text.text = "深渊培育所";
+            text.fontSize = 72f;
             text.enableAutoSizing = false;
             text.alignment = TextAlignmentOptions.Center;
             text.color = Ink;
@@ -821,6 +821,9 @@ public class CharacterCardHover : MonoBehaviour, UnityEngine.EventSystems.IPoint
     public RectTransform card;
     public Image edge;
     public TextMeshProUGUI hint;
+    // v2 可配置：默认值与原硬编码一致，旧调用点行为不变
+    public float scaleAmount = 0.02f;
+    public float edgeAlpha = 0.85f;
 
     private float target;
     private float current;
@@ -839,11 +842,11 @@ public class CharacterCardHover : MonoBehaviour, UnityEngine.EventSystems.IPoint
     {
         current = Mathf.Lerp(current, target, 1f - Mathf.Exp(-12f * Time.unscaledDeltaTime));
 
-        if (card != null) card.localScale = Vector3.one * (1f + 0.02f * current);
+        if (card != null) card.localScale = Vector3.one * (1f + scaleAmount * current);
         if (edge != null)
         {
             Color c = edge.color;
-            edge.color = new Color(c.r, c.g, c.b, 0.85f * current);
+            edge.color = new Color(c.r, c.g, c.b, edgeAlpha * current);
         }
         if (hint != null) hint.color = new Color(hint.color.r, hint.color.g, hint.color.b, 0.5f + 0.45f * current);
     }

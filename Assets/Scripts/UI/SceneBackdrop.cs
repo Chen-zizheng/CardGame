@@ -52,6 +52,7 @@ public static class SceneBackdrop
             Debug.LogWarning("【背景】找不到 " + path + "，检查 Assets/Resources/Art 下的贴图");
             return;
         }
+        Debug.Log("【背景】OK " + path + " → " + sprite.name + " " + (int)sprite.rect.width + "x" + (int)sprite.rect.height);
 
         GameObject go = new GameObject("SceneBackdrop", typeof(RectTransform), typeof(Image));
         go.transform.SetParent(canvas.transform, false);

@@ -328,19 +328,19 @@ public class EventPanel : MonoBehaviour
     private static string Summary(EventChoice c)
     {
         List<string> parts = new List<string>(4);
-        if (c.Hp != 0) parts.Add("-" + c.Hp + " 生命");
-        if (c.Heal != 0) parts.Add("+" + c.Heal + " 生命");
-        if (c.MaxHp > 0) parts.Add("+" + c.MaxHp + " 生命上限");
-        if (c.MaxHp < 0) parts.Add(c.MaxHp + " 生命上限");
+        if (c.Hp != 0) parts.Add("生命 -" + c.Hp);
+        if (c.Heal != 0) parts.Add("生命 +" + c.Heal);
+        if (c.MaxHp > 0) parts.Add("生命上限 +" + c.MaxHp);
+        if (c.MaxHp < 0) parts.Add("生命上限 " + c.MaxHp);
         if (c.Gold != 0) parts.Add((c.Gold > 0 ? "+" : "") + c.Gold + " 补给点");
         if (!string.IsNullOrEmpty(c.AddCard))
         {
             CardDef def = CardLibrary.Get(c.AddCard);
             parts.Add("牌组 +「" + (def != null ? def.Name : c.AddCard) + "」");
         }
-        if (c.RemoveCount > 0) parts.Add("牌组 -" + c.RemoveCount + " 张");
-        if (c.GiveRelic) parts.Add("一件遗物");
-        if (c.UpgradeCount > 0) parts.Add("强化 " + c.UpgradeCount + " 张牌");
+        if (c.RemoveCount > 0) parts.Add("随机删 " + c.RemoveCount + " 张基础牌");
+        if (c.GiveRelic) parts.Add("随机遗物 1 件");
+        if (c.UpgradeCount > 0) parts.Add("随机强化 " + c.UpgradeCount + " 张牌");
         if (parts.Count == 0) return "什么也没有改变。";
         return string.Join("　·　", parts.ToArray());
     }

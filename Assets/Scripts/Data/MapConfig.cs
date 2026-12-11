@@ -13,6 +13,11 @@ public class MapConfig : ScriptableObject
     public float layerVerticalSpacing = 150f; // 层与层之间的垂直间距
     public float nodeHorizontalSpacing = 200f;// 同层节点之间的水平间距
 
+    // 固定航道数量：地图上每个节点的 x 只能落在这几条竖线上。
+    // 以前每层各自居中、层与层错开半格，连线就会斜着拧成一张网；
+    // 5 条航道能放下每层最多 4 个节点，左右还各留一条余量。
+    public int laneCount = 5;
+
     [Header("节点类型概率")]
     [Range(0, 1)] public float normalNodeChance = 0.6f;
     [Range(0, 1)] public float eliteNodeChance = 0.2f;

@@ -141,53 +141,53 @@ namespace CardCombat
         private static readonly Dictionary<string, CardDef> Table = new Dictionary<string, CardDef>
         {
             // ---- 通用 ----
-            { Basic, Make(Basic, "普通攻击", "占 2 格 · 伤害 9", CardKind.Attack, 1, 2, 9) },
-            { Quick, Make(Quick, "快斩", "占 1 格 · 伤害 8", CardKind.Attack, 1, 1, 8) },
-            { Heavy, Make(Heavy, "重击", "占 4 格 · 伤害 18", CardKind.Attack, 2, 4, 18) },
-            { Guard, Make(Guard, "格挡", "占 3 格 · 覆盖命中格格挡 12", CardKind.Guard, 1, 3, 0, 12) },
-            { Barrier, Make(Barrier, "长盾", "占 5 格 · 覆盖命中格格挡 14", CardKind.Guard, 2, 5, 0, 14) },
-            { Stagger, Make(Stagger, "卸力", "占 2 格 · 覆盖命中格 = 取消该击", CardKind.Stagger, 3, 2) },
-            { Potion, Make(Potion, "回复药水", "占 2 格 · 回复 9 生命", CardKind.Heal, 1, 2, 0, 0, 9) },
+            { Basic, Make(Basic, "普通攻击", "占 2 格，造成 9 点伤害。", CardKind.Attack, 1, 2, 9) },
+            { Quick, Make(Quick, "快斩", "占 1 格，造成 8 点伤害。", CardKind.Attack, 1, 1, 8) },
+            { Heavy, Make(Heavy, "重击", "占 4 格，造成 18 点伤害。", CardKind.Attack, 2, 4, 18) },
+            { Guard, Make(Guard, "格挡", "占 3 格，期间每格挡下 12 点伤害。", CardKind.Guard, 1, 3, 0, 12) },
+            { Barrier, Make(Barrier, "长盾", "占 5 格，期间每格挡下 14 点伤害。", CardKind.Guard, 2, 5, 0, 14) },
+            { Stagger, Make(Stagger, "卸力", "占 2 格，取消期间格子上的敌方攻击。", CardKind.Stagger, 3, 2) },
+            { Potion, Make(Potion, "回复药水", "占 2 格，回复 9 点生命。", CardKind.Heal, 1, 2, 0, 0, 9) },
 
             // ---- 战士 ----
-            { Lunge, Make(Lunge, "猛袭", "占 2 格 · 伤害 13", CardKind.Attack, 2, 2, 13) },
-            { Bloodlust, Make(Bloodlust, "嗜血", "占 3 格 · 伤害 12，自伤 3", CardKind.Attack, 1, 3, 12, 0, 0, 0, 3) },
-            { Burning, Make(Burning, "燃烧血液", "占 4 格 · 伤害 22，自伤 5", CardKind.Attack, 2, 4, 22, 0, 0, 0, 5) },
+            { Lunge, Make(Lunge, "猛袭", "占 2 格，造成 13 点伤害。", CardKind.Attack, 2, 2, 13) },
+            { Bloodlust, Make(Bloodlust, "嗜血", "占 3 格，造成 12 点伤害，失去 3 点生命。", CardKind.Attack, 1, 3, 12, 0, 0, 0, 3) },
+            { Burning, Make(Burning, "燃烧血液", "占 4 格，造成 22 点伤害，失去 5 点生命。", CardKind.Attack, 2, 4, 22, 0, 0, 0, 5) },
 
             // ---- 清道夫·回收（格挡吸收 → 回收值 → 一次性清算）----
-            { Haul, Make(Haul, "清运", "占 2 格 · 伤害 4 + 回收值 ×1.4，清空回收值", CardKind.Attack, 2, 2, 4,
+            { Haul, Make(Haul, "清运", "占 2 格，造成 4 点伤害，附加回收值 1.4 倍的伤害，清空回收值。", CardKind.Attack, 2, 2, 4,
                 0, 0, 0, 0, 0, 0, 140, true) },
-            { Compact, Make(Compact, "压实", "占 3 格 · 格挡 10，吸收量 ×1.5 记入回收值", CardKind.Guard, 1, 3, 0,
+            { Compact, Make(Compact, "压实", "占 3 格，期间每格挡下 10 点伤害，挡下量的 75% 存入回收值。", CardKind.Guard, 1, 3, 0,
                 10, 0, 0, 0, 0, 0, 0, false, 1.5f) },
-            { Scrap, Make(Scrap, "废料铲", "占 3 格 · 伤害 8 + 回收值 ×0.4，保留回收值", CardKind.Attack, 2, 3, 8,
+            { Scrap, Make(Scrap, "废料铲", "占 3 格，造成 8 点伤害，附加回收值 0.4 倍的伤害，保留回收值。", CardKind.Attack, 2, 3, 8,
                 0, 0, 0, 0, 0, 0, 40, false) },
 
             // ---- 清道夫·重装（第二批）----
             // 铁墙：一张盖住 4 格，专治霸体招（霸体不能卸力，只能硬挡）。
-            { Bulwark, Make(Bulwark, "铁墙", "占 4 格 · 覆盖命中格格挡 22", CardKind.Guard, 2, 4, 0, 22) },
+            { Bulwark, Make(Bulwark, "铁墙", "占 4 格，期间每格挡下 22 点伤害。", CardKind.Guard, 2, 4, 0, 22) },
             // 扫拖：介于废料铲（×0.4 保留）与清运（×1.4 清空）之间，保留弹药的中号清算。
-            { Sweep, Make(Sweep, "扫拖", "占 3 格 · 伤害 6 + 回收值 ×0.8，保留回收值", CardKind.Attack, 2, 3, 6,
+            { Sweep, Make(Sweep, "扫拖", "占 3 格，造成 6 点伤害，附加回收值 0.8 倍的伤害，保留回收值。", CardKind.Attack, 2, 3, 6,
                 0, 0, 0, 0, 0, 0, 80, false) },
             // 靠住：小牌，专门塞进一格缝隙，顺便把挡下来的量乘 1.2 存进回收。
-            { Brace, Make(Brace, "靠住", "占 2 格 · 格挡 10，吸收量 ×1.2 记入回收值", CardKind.Guard, 1, 2, 0,
+            { Brace, Make(Brace, "靠住", "占 2 格，期间每格挡下 10 点伤害，挡下量的 60% 存入回收值。", CardKind.Guard, 1, 2, 0,
                 10, 0, 0, 0, 0, 0, 0, false, 1.2f) },
             // 掏底：他的牌都大，卡手是主要死因，给一张一格的换手牌。
-            { Dredge, Make(Dredge, "掏底", "占 1 格 · 抽 2 张，自伤 1", CardKind.Draw, 1, 1, 0, 0, 0, 2, 1) },
+            { Dredge, Make(Dredge, "掏底", "占 1 格，抽 2 张牌，失去 1 点生命。", CardKind.Draw, 1, 1, 0, 0, 0, 2, 1) },
 
             // ---- 游侠 ----
-            { Combo, Make(Combo, "连环刺", "占 3 格 · 每格伤害 7（共 21）", CardKind.Attack, 2, 3, 7, 0, 0, 0, 0, 1) },
-            { Haste, Make(Haste, "加速", "占 1 格 · 抽 2 张 · 回 1 灵能", CardKind.Draw, 1, 1, 0, 0, 0, 2, 0, 0, 1) },
-            { Overdraw, Make(Overdraw, "透支", "占 1 格 · 抽 2 张，自伤 4", CardKind.Draw, 0, 1, 0, 0, 0, 2, 4) },
+            { Combo, Make(Combo, "连环刺", "占 3 格，每格造成 7 点伤害，共 21 点。", CardKind.Attack, 2, 3, 7, 0, 0, 0, 0, 1) },
+            { Haste, Make(Haste, "加速", "占 1 格，抽 2 张牌，回复 1 点灵能。", CardKind.Draw, 1, 1, 0, 0, 0, 2, 0, 0, 1) },
+            { Overdraw, Make(Overdraw, "透支", "占 1 格，抽 2 张牌，失去 4 点生命。", CardKind.Draw, 0, 1, 0, 0, 0, 2, 4) },
 
             // ---- 解剖师·快刀（第二批）----
             // 细针：一格的小刀口，带回血，专门补最后一格。
-            { Needle, Make(Needle, "细针", "占 1 格 · 伤害 7，回复 2 生命", CardKind.Attack, 1, 1, 7, 0, 2) },
+            { Needle, Make(Needle, "细针", "占 1 格，造成 7 点伤害，回复 2 点生命。", CardKind.Attack, 1, 1, 7, 0, 2) },
             // 剥皮：两格两段，霓虹灯牌 / 本能·连击每段都吃加成。
-            { Flay, Make(Flay, "剥皮", "占 2 格 · 每格伤害 5（共 10）", CardKind.Attack, 1, 2, 5, 0, 0, 0, 0, 1) },
+            { Flay, Make(Flay, "剥皮", "占 2 格，每格造成 5 点伤害，共 10 点。", CardKind.Attack, 1, 2, 5, 0, 0, 0, 0, 1) },
             // 抽髓：慢一点的高伤 + 回血，把她的续航补上。
-            { Siphon, Make(Siphon, "抽髓", "占 3 格 · 伤害 11，回复 4 生命", CardKind.Attack, 2, 3, 11, 0, 4) },
+            { Siphon, Make(Siphon, "抽髓", "占 3 格，造成 11 点伤害，回复 4 点生命。", CardKind.Attack, 2, 3, 11, 0, 4) },
             // 换气：零灵能的一格循环，抽一张、回一点，让节奏不断。
-            { Tempo, Make(Tempo, "换气", "占 1 格 · 抽 1 张 · 回 1 灵能", CardKind.Draw, 0, 1, 0, 0, 0, 1, 0, 0, 1) }
+            { Tempo, Make(Tempo, "换气", "占 1 格，抽 1 张牌，回复 1 点灵能。", CardKind.Draw, 0, 1, 0, 0, 0, 1, 0, 0, 1) }
         };
 
         private static CardDef Make(string id, string name, string desc, CardKind kind,
@@ -273,29 +273,30 @@ namespace CardCombat
         /// <summary>用字段拼一句描述。强化牌的数值是现算的，文案也只好现拼。</summary>
         public static string Describe(CardDef d)
         {
-            string s = "占 " + d.Duration + " 格";
+            string s = "占 " + d.Duration + " 格，";
             if (d.Kind == CardKind.Stagger)
             {
-                s += " · 覆盖命中格 = 取消该击";
+                s += "取消期间格子上的敌方攻击";
             }
             else
             {
                 if (d.Damage > 0)
                 {
                     s += d.HitsPerTick > 0
-                        ? " · 每格伤害 " + d.Damage + "（共 " + (d.Damage * d.Duration) + "）"
-                        : " · 伤害 " + d.Damage;
+                        ? "每格造成 " + d.Damage + " 点伤害，共 " + (d.Damage * d.Duration) + " 点"
+                        : "造成 " + d.Damage + " 点伤害";
                 }
-                if (d.Block > 0) s += " · 格挡 " + d.Block;
-                if (d.GaugeDamagePercent > 0) s += " + 回收值 ×" + (d.GaugeDamagePercent / 100f).ToString("0.##");
-                if (d.Heal > 0) s += " · 回复 " + d.Heal + " 生命";
-                if (d.Draw > 0) s += " · 抽 " + d.Draw + " 张";
-                if (d.EnergyGain > 0) s += " · 回 " + d.EnergyGain + " 灵能";
+                if (d.Block > 0) s += (d.Damage > 0 ? "，" : "") + "期间每格挡下 " + d.Block + " 点伤害";
+                if (d.GaugeDamagePercent > 0) s += "，附加回收值 " + (d.GaugeDamagePercent / 100f).ToString("0.##") + " 倍的伤害";
+                if (d.Heal > 0) s += "，回复 " + d.Heal + " 点生命";
+                if (d.Draw > 0) s += "，抽 " + d.Draw + " 张牌";
+                if (d.EnergyGain > 0) s += "，回复 " + d.EnergyGain + " 点灵能";
             }
-            if (d.SelfDamage > 0) s += "，自伤 " + d.SelfDamage;
+            if (d.SelfDamage > 0) s += "，失去 " + d.SelfDamage + " 点生命";
             if (d.GaugeDamagePercent > 0) s += d.ConsumeGauge ? "，清空回收值" : "，保留回收值";
-            if (d.GaugeGainMul > 1f) s += "，吸收量 ×" + d.GaugeGainMul.ToString("0.#") + " 记入回收值";
-            return s;
+            // 基础折算比例读 CombatConfig 默认值（50 = 挡下量的一半），乘上牌自己的倍率再写进文案。
+            if (d.GaugeGainMul > 1f) s += "，挡下量的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 存入回收值";
+            return s + "。";
         }
 
         /// <summary>
@@ -511,6 +512,61 @@ namespace CardCombat
                 case 8: return Moth;       // L9 是篝火，不打架（占位）
                 default: return Lord;      // L10 首领
             }
+        }
+
+        /// <summary>
+        /// 亚种盐值的唯一算法：进战斗和画地图都必须调这个，两边算出来是同一个数，
+        /// 地图上写的"腐蚀的游丝"才等于你点进去打到的那只。
+        /// 之前这个式子只写在 BattleSystem 里，地图想预先显示就没法保证一致。
+        /// </summary>
+        public static int SaltForStage(int stageIndex, int mapSeed)
+        {
+            return ((stageIndex + 1) * 31) ^ mapSeed;
+        }
+
+        /// <summary>
+        /// 同层第二只怪：让「同一层的两个战斗格」真的不一样，玩家才有"打哪个"的选择。
+        /// 第 1 层故意不给第二个 —— 开局那两格必须都是史莱姆，教学不能出现两种出招手法。
+        /// 难度上取"比本层正选软一档"的那只，避免随机到一个比正选还硬的怪把曲线顶穿。
+        /// </summary>
+        public static string SecondaryFor(int layerIndex)
+        {
+            switch (layerIndex)
+            {
+                case 0: return null;     // L1 教学：只出史莱姆
+                case 1: return Slime;    // L2 游丝为主，史莱姆为辅
+                case 3: return Eel;      // L4 鳞蛾为主，游丝为辅
+                case 4: return Moth;     // L5 锈壳为主，鳞蛾为辅
+                case 6: return Tank;     // L7 羊巨人为主，锈壳为辅
+                case 7: return Giant;    // L8 锈壳回访为主，羊巨人为辅
+                default: return null;    // 篝火层 / Boss 层不铺
+            }
+        }
+
+        /// <summary>
+        /// 给地图上的一个战斗格分配怪种。nodeIndex 是这一层的第几个格子（0 基）。
+        /// 第 0 格永远是本层正选，其余格子 40% 换成辅怪 —— 正选保底出现，
+        /// 否则一层的难度可能整层偏移，"第几层"就不再决定硬度了。
+        /// </summary>
+        public static string SpeciesForNode(int layerIndex, int tier, int nodeIndex, int mapSeed)
+        {
+            if (tier >= 3) return Lord;
+            string primary = IdForStage(layerIndex);
+            string secondary = SecondaryFor(layerIndex);
+            if (string.IsNullOrEmpty(secondary) || nodeIndex <= 0) return primary;
+
+            int h = layerIndex * 73856093 ^ nodeIndex * 19349663 ^ mapSeed * 83492791;
+            if (h == int.MinValue) h = 0;
+            if (h < 0) h = -h;
+            return ((h >> 3) % 100) < 40 ? secondary : primary;
+        }
+
+        /// <summary>把怪种 + 亚种拼成地图/战斗里显示的完整名字（"腐蚀的游丝"）。</summary>
+        public static string NameOf(string speciesId, int stageIndex, int tier, int mapSeed)
+        {
+            EnemyTemplate t = Get(speciesId);
+            EnemyVariant v = EnemyVariants.Pick(stageIndex, tier, SaltForStage(stageIndex, mapSeed));
+            return v == null ? t.Name : v.Prefix + t.Name;
         }
 
         /// <summary>地图节点的强度档：1=普通战斗格，2=精英，3=Boss。</summary>

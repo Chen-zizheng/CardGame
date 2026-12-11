@@ -311,7 +311,7 @@ public class DeckViewController : MonoBehaviour
 
         if (ids == null || ids.Count == 0)
         {
-            string empty = relic ? "还没有" : "出生自带一条，每打完 3 / 6 / 9 层再长一条";
+            string empty = relic ? "还没有" : "开局自带一条，第 3 / 6 / 9 层各再长一条";
             UiSkin.CreateText(loadoutStrip, "Empty_" + label, empty,
                 new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(52f, cy), new Vector2(760f, 22f),
                 13f, new Color(0.52f, 0.59f, 0.60f, 0.9f), TextAlignmentOptions.Left);

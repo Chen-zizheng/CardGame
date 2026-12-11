@@ -89,10 +89,16 @@ public partial class BattleSystem : MonoBehaviour
     private bool finished;
 
     // ---- 速度档位 ----
-    // 一格 1 秒是"看得清"的节奏，但熟了以后推一格一格地走会烦。
-    // [ 和 ] 调速，Tab 在 1× 和 2× 之间来回。
+    // 三档按钮：1×（看得清）/ 2×（熟了以后快进）/ 停止（钟停住，慢慢数格子）。
+    // 旧版是 Tab 和方括号的暗规则，界面上只写"速度 1× [慢] 快"，玩家根本不知道能点。
+    public const int SpeedModeNormal = 0;
+    public const int SpeedModeFast = 1;
+    public const int SpeedModeStop = 2;
+
     private static readonly float[] SpeedSteps = { 0.5f, 0.75f, 1f, 1.5f, 2f, 3f };
-    private int speedIndex = 2;                       // 默认 1×
+    private int speedMode = SpeedModeNormal;
+    private int speedIndex = 2;                       // 档位 2 = 1×（一格 1 秒）；档位 4 = 2×
+    private bool clockStopped;
 
     private float TickStep()
     {
@@ -100,17 +106,14 @@ public partial class BattleSystem : MonoBehaviour
         return Mathf.Max(0.08f, tickSeconds / mult);
     }
 
-    private void ChangeSpeed(int delta)
+    /// <summary>右下角三个按钮点哪个就是哪个：0=1×，1=2×，2=停止。</summary>
+    private void SetSpeedMode(int mode)
     {
-        speedIndex = Mathf.Clamp(speedIndex + delta, 0, SpeedSteps.Length - 1);
-        PushSpeedLabel();
-    }
-
-    private void PushSpeedLabel()
-    {
-        if (view == null) return;
-        float mult = SpeedSteps[Mathf.Clamp(speedIndex, 0, SpeedSteps.Length - 1)];
-        view.SetSpeedLabel("速度 " + mult.ToString("0.##") + "×　[ 慢　] 快");
+        speedMode = Mathf.Clamp(mode, SpeedModeNormal, SpeedModeStop);
+        clockStopped = speedMode == SpeedModeStop;
+        speedIndex = speedMode == SpeedModeFast ? 4 : 2;
+        accumulator = 0f;                             // 换档别把攒了半格的余量带过去
+        if (view != null) view.SetSpeedState(speedMode);
     }
 
     private void Awake()
@@ -151,7 +154,14 @@ public partial class BattleSystem : MonoBehaviour
         BuildSim();
         LoadPortraits();
         BuildView();
+        if (view != null)
+        {
+            view.BuildSpeedBar(SetSpeedMode);
+            view.SetSpeedState(speedMode);
+        }
         UpdateHud();
+
+        if (Tutorial.Active) SetGuide(TutorialGuide());
 
         BattleAudio audio = BattleAudio.Ensure();
         audio.BindBattle(this);
@@ -167,6 +177,25 @@ public partial class BattleSystem : MonoBehaviour
 
         HandleKeyboard();
 
+        // 玩家按了「停止」：钟就不走了。只刷界面，让人能一条一条数格子、想清楚再点。
+        if (clockStopped)
+        {
+            view.SyncTimeline(sim);
+            view.SetHand(sim, false);
+            UpdateHud();
+            return;
+        }
+
+        // 教学里"放格挡"的两步要把钟停住：等玩家把方块盖到那块红块上，再让时间重新走。
+        // 停表时时间轴上已经有敌方红块，所以玩家是在"挡一个正在来的攻击"，不是空放一张盾。
+        if (Tutorial.Active && Tutorial.IsFrozenStep(Tutorial.Step))
+        {
+            view.SyncTimeline(sim);
+            view.SetHand(sim, false);
+            UpdateHud();
+            return;
+        }
+
         float step = TickStep();
         accumulator += Time.deltaTime;
         int guard = 0;
@@ -181,6 +210,8 @@ public partial class BattleSystem : MonoBehaviour
         view.SyncTimeline(sim);
         view.SetHand(sim, false);
         UpdateHud();
+
+        if (Tutorial.Active) StepTutorial();
 
         if (sim.IsOver && !finished)
         {
@@ -244,6 +275,13 @@ public partial class BattleSystem : MonoBehaviour
     {
         GameManager gm = GameManager.Instance;
 
+        // 教学关：牌库和敌人都是写死的，不走地图/层数那一套。
+        if (Tutorial.Active)
+        {
+            BuildTutorialSim(gm);
+            return;
+        }
+
         List<string> deck = new List<string>();
         if (gm.playerDeck != null)
         {
@@ -278,9 +316,16 @@ public partial class BattleSystem : MonoBehaviour
         int enemyTier = Mathf.Clamp(gm.currentEnemyLevel <= 0 ? 1 : gm.currentEnemyLevel, 1, 3);
         // 亚种用「地图种子 + 层号」定：同一张图同一个节点永远是同一只，
         // 重开一局地图换了种子，同一个怪就换成另一种亚种。
-        int variantSalt = gm.currentStageIndex * 31;
-        if (MapManager.Instance != null) variantSalt ^= MapManager.Instance.mapSeed;
-        EnemyTemplate template = EnemyLibrary.ForStage(stageForEnemy, enemyTier, variantSalt);
+        // 盐值的算法搬到 EnemyLibrary.SaltForStage：地图节点上要写的名字用的是同一份，
+        // 不然会出现"地图写着狂躁的鳞蛾、点进去打的是硬壳的鳞蛾"。
+        int mapSeed = MapManager.Instance != null ? MapManager.Instance.mapSeed : 0;
+        int variantSalt = EnemyLibrary.SaltForStage(stageForEnemy, mapSeed);
+        // 出哪只怪由「地图上点的那一格」决定，不再只看第几层：
+        // 同一层两个战斗格可能站着不同族群，这正是市场系统里"打谁压谁的价"能玩起来的前提。
+        string speciesId = string.IsNullOrEmpty(gm.currentEnemySpecies)
+            ? EnemyLibrary.IdForStage(stageForEnemy)
+            : gm.currentEnemySpecies;
+        EnemyTemplate template = EnemyLibrary.ForStageOf(speciesId, stageForEnemy, enemyTier, variantSalt);
         int seed = System.Environment.TickCount ^ (gm.currentStageIndex * 7919) ^ (enemyTier * 104729);
 
         CombatConfig cfg = new CombatConfig();
@@ -322,6 +367,38 @@ public partial class BattleSystem : MonoBehaviour
         gm.currentPlayerHp = sim.PlayerHp;
     }
 
+    /// <summary>
+    /// 教学关专用开局：起手 5 张全在手上、固定敌人、满血起手。
+    /// 不读地图、不读 currentEnemySpecies、不继承上一场血量 —— 这一关必须可复现。
+    /// </summary>
+    private void BuildTutorialSim(GameManager gm)
+    {
+        CombatConfig cfg = new CombatConfig();
+        cfg.PlayerMaxHp = Mathf.Max(1, gm.playerMaxHp);
+        cfg.HandCap = 5;
+        // 起手直接抓满 5 张：两次冻结都要等玩家出指定的一张牌，抽牌随机性不能卡住教学。
+        cfg.StartHand = 5;
+        if (gm.IsDissector)
+        {
+            cfg.EnergyCap = 4;
+            cfg.Passive = PassiveId.DissectorTempo;
+        }
+        else
+        {
+            cfg.EnergyCap = 3;
+            cfg.Passive = PassiveId.SweeperGuardHeal;
+        }
+        cfg.PassiveHealAmount = 2;
+        cfg.DissectorHealPerCard = 3;
+        cfg.DissectorHealEveryN = 2;
+        cfg.Relics = RelicLibrary.MaskOf(gm.relics);
+        cfg.Talents = TalentLibrary.MaskOf(gm.talents);
+
+        EnemyTemplate template = Tutorial.BuildEnemy();
+        sim = new CombatSim(cfg, Tutorial.BuildDeck(), template, new SeededRandom(20261210));
+        gm.currentPlayerHp = sim.PlayerHp;
+    }
+
     private void BuildView()
     {
         Transform canvasRoot = playerImage != null && playerImage.canvas != null
@@ -339,8 +416,23 @@ public partial class BattleSystem : MonoBehaviour
 
         // 最后这个参数是 HUD 文字的父节点：CombatView 要在它们下面垫两块玻璃底板
         Transform hudParent = playerHpText != null ? playerHpText.transform.parent : null;
-        view = CombatView.Create(canvasRoot, playerSprite, enemySprite, playerImage, enemyImage, stageInfoText, hudParent);
+        // 显式把角色 key 传下去：差分前缀不能靠 sprite.name 反推（图换名/走 Texture2D 兜底时会挂不上）。
+        view = CombatView.Create(canvasRoot, playerSprite, enemySprite, playerImage, enemyImage, stageInfoText, hudParent,
+            PlayerArt.KeyOf(pc));
         view.CardClicked = TryPlayIndex;
+        if (Tutorial.Active)
+        {
+            view.SetStageLabel(1);
+            view.SetStageTitle("教学");
+            // 2026-12-11 反馈"屏幕上方讲解的文字遮住角色立绘"：提示条已上移到距顶 64 的位置，
+            // 正好压住原来 -46 那行 Stage 小标题。教学关把它抬到最上沿，两条不再打架。
+            Place(stageInfoText, new Vector2(0.5f, 1f), new Vector2(0f, -10f), new Vector2(900f, 40f),
+                TextAlignmentOptions.Center, 22, new Color(0.86f, 0.88f, 0.86f, 1f));
+        }
+        else
+        {
+            view.SetStageLabel(GameManager.Instance != null ? GameManager.Instance.currentStageIndex : 1);
+        }
         HideLegacyNodes();
 
         // CombatView 是运行时最后挂上去的，它会盖住场景里的 HUD 文字。
@@ -348,7 +440,6 @@ public partial class BattleSystem : MonoBehaviour
         if (cardDescriptionText != null) cardDescriptionText.transform.SetAsLastSibling();
         view.SetHand(sim, true);
         view.SyncTimeline(sim);
-        PushSpeedLabel();
     }
 
     /// <summary>
@@ -380,32 +471,47 @@ public partial class BattleSystem : MonoBehaviour
     private void ApplyHudLayout()
     {
         Place(stageInfoText, new Vector2(0.5f, 1f), new Vector2(0f, -46f), new Vector2(900f, 40f), TextAlignmentOptions.Center, 22, new Color(0.86f, 0.88f, 0.86f, 1f));
-        Place(playerHpText, new Vector2(0f, 1f), new Vector2(72f, -96f), new Vector2(420f, 44f), TextAlignmentOptions.Left, 30, InkCol);
-        Place(energyText, new Vector2(0f, 1f), new Vector2(72f, -158f), new Vector2(420f, 36f), TextAlignmentOptions.Left, 22, MintCol);
 
+        // 乙：左上那套只留职业/灵能/回收/遗物（血量数字搬去左边的生命维持罐上方）
+        EnsureClassLabel();
+        Place(classLabel, new Vector2(0f, 1f), new Vector2(72f, -52f), new Vector2(560f, 28f),
+            TextAlignmentOptions.Left, 20, new Color(MintCol.r, MintCol.g, MintCol.b, 0.82f));
+        Place(energyText, new Vector2(0f, 1f), new Vector2(72f, -104f), new Vector2(420f, 32f), TextAlignmentOptions.Left, 20, MintCol);
         EnsureGaugeText();
-        Place(gaugeText, new Vector2(0f, 1f), new Vector2(72f, -190f), new Vector2(420f, 32f),
-            TextAlignmentOptions.Left, 20, new Color(0.80f, 0.95f, 0.90f, 0.92f));
-
+        Place(gaugeText, new Vector2(0f, 1f), new Vector2(72f, -136f), new Vector2(420f, 30f),
+            TextAlignmentOptions.Left, 18, new Color(0.80f, 0.95f, 0.90f, 0.92f));
         EnsureRelicRow();
         RefreshRelicRow();
+        if (relicRow != null) relicRow.anchoredPosition = new Vector2(72f, -172f);
 
-        EnsureClassLabel();
-        Place(classLabel, new Vector2(0f, 1f), new Vector2(72f, -58f), new Vector2(560f, 32f),
-            TextAlignmentOptions.Left, 20, new Color(MintCol.r, MintCol.g, MintCol.b, 0.82f));
-        Place(enemyHpText, new Vector2(1f, 1f), new Vector2(-72f, -96f), new Vector2(520f, 40f), TextAlignmentOptions.Right, 24, InkCol);
-        Place(enemyIntentText, new Vector2(1f, 1f), new Vector2(-72f, -158f), new Vector2(520f, 36f), TextAlignmentOptions.Right, 20, new Color(0.86f, 0.62f, 0.66f, 1f));
-        // 这张说明夹在敌方轨道和手牌之间，只有 30px。盒子做薄、字降到 18，
-        // 才能既不被轨道压住、也不压到手牌。
-        Place(cardDescriptionText, new Vector2(0.5f, 0f), new Vector2(0f, 252f), new Vector2(1200f, 26f), TextAlignmentOptions.Center, 18, new Color(0.62f, 0.68f, 0.68f, 1f));
+        // 血量数字：压在左右两支罐子上方。罐子贴屏幕边（CombatView.TankMargin=56，宽 96 → 罐心距边 104），
+        // 文字也跟着用左右边缘锚点，窗口比例变了不会跑到屏幕外。
+        Place(playerHpText, new Vector2(0f, 0.5f), new Vector2(104f, 220f), new Vector2(170f, 30f),
+            TextAlignmentOptions.Center, 21, InkCol);
+        // Place 会把 pivot 设成 anchor，左锚点 + 左 pivot 会让文字整体偏到罐子右边；
+        // 这里改回居中 pivot，数字正好落在罐顶中轴上
+        if (playerHpText != null) playerHpText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+        Place(enemyHpText, new Vector2(1f, 0.5f), new Vector2(-104f, 220f), new Vector2(180f, 56f),
+            TextAlignmentOptions.Center, 17, InkCol);
+        if (enemyHpText != null) enemyHpText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
+
+        // 意图原来挂在右上角，和屏幕中央那行是同一句话（用户 m04245：「删掉」）。
+        // 现在意图钉在敌方方块上（CombatView.FillTrack 的第二行），右上角整块关掉，留给层数表盘。
+        if (enemyIntentText != null) enemyIntentText.gameObject.SetActive(false);
+        // 说明行原来按「离屏幕底 264」定位，窗口一高就落到敌方轨道上（实机截图就是这样压的）。
+        // 改成和轨道同一套画布中心坐标：两条轨道之间的空带中心是 (-252 + -330)/2 = -291。
+        // 两条轨道之间只剩 16 单位的缝，11 号字塞进去会贴着轨道边（实机截图像被压扁的一行）。
+        // 挪到台面上沿那条 21 单位的空带里（原来放规则行、规则行已删），和左端「现在」同一水平线。
+        // 2026-12-10 晚：两条轨道合成一条玻璃带（带子上沿 -224），说明行挪到台面上沿那条 24 宽的缝里，
+        // 跟带子左上的「现在」同一水平线；带子下面留给「命中 · 第 N 格」。
+        Place(cardDescriptionText, new Vector2(0.5f, 0.5f), new Vector2(0f, -210f), new Vector2(1000f, 14f), TextAlignmentOptions.Center, 12, new Color(0.74f, 0.80f, 0.80f, 1f));
+        // 这行平时当常驻规则（原来台面上沿那行「挡住「命中」那格才算数」搬过来了），
+        // 点牌/被拒时再换成对应的提示 —— 两条轨道之间这条空带只放得下一行，就一行两用。
+        if (cardDescriptionText != null) cardDescriptionText.text = "挡住「命中」那格才算数 · 点一张牌放到轴上";
 
         if (endTurnButton != null) endTurnButton.gameObject.SetActive(false);
     }
 
-    /// <summary>
-    /// 左上角那行职业标签。玩家要知道"我这一局是谁、被动是什么"，
-    /// 否则两个职业只差一个灵能上限，看不出区别。
-    /// </summary>
     private void EnsureClassLabel()
     {
         if (classLabel != null) return;
@@ -539,14 +645,6 @@ public partial class BattleSystem : MonoBehaviour
     private void HandleKeyboard()
     {
 #if ENABLE_LEGACY_INPUT_MANAGER
-        if (Input.GetKeyDown(KeyCode.LeftBracket)) ChangeSpeed(-1);
-        if (Input.GetKeyDown(KeyCode.RightBracket)) ChangeSpeed(1);
-        if (Input.GetKeyDown(KeyCode.Tab))
-        {
-            speedIndex = speedIndex == 2 ? 4 : 2;   // 1× <-> 2×
-            PushSpeedLabel();
-        }
-
         if (Input.GetKeyDown(KeyCode.Alpha1)) TryPlayIndex(0);
         if (Input.GetKeyDown(KeyCode.Alpha2)) TryPlayIndex(1);
         if (Input.GetKeyDown(KeyCode.Alpha3)) TryPlayIndex(2);
@@ -558,6 +656,53 @@ public partial class BattleSystem : MonoBehaviour
     private void TryPlayIndex(int index)
     {
         if (sim == null || sim.IsOver) return;
+
+        // 教学关按步骤来：先让它打一拳（演示没挡住的代价），再放格挡，看它被挡住，最后反击。
+        if (Tutorial.Active)
+        {
+            if (Tutorial.Step == Tutorial.StepWatchFirst)
+            {
+                Reject("先看它打过来：这一下别出牌，看清楚红色那块落在第几格");
+                return;
+            }
+            if (Tutorial.Step == Tutorial.StepGuardGood)
+            {
+                CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
+                if (picked == null || picked.Id != CardLibrary.Guard)
+                {
+                    Reject("这一下用「格挡」挡：点蓝色边框那张，让方块盖住第 6 格的红块");
+                    return;
+                }
+            }
+            else if (Tutorial.Step == Tutorial.StepWatchBlocked)
+            {
+                Reject("先看这一下挡没挡住，马上就好");
+                return;
+            }
+            else if (Tutorial.Step == Tutorial.StepStagger)
+            {
+                CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
+                if (picked == null || picked.Id != CardLibrary.Stagger)
+                {
+                    Reject("这一招要用「卸力」取消：点金色边框那张，把它盖到第 11 格上");
+                    return;
+                }
+            }
+            else if (Tutorial.Step == Tutorial.StepWatchInterrupted)
+            {
+                Reject("看第 11 格：卸力马上把这一整招取消");
+                return;
+            }
+            else if (Tutorial.Step == Tutorial.StepAttack)
+            {
+                CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
+                if (picked != null && picked.Id == CardLibrary.Guard)
+                {
+                    Reject("现在反击：点「普通攻击」");
+                    return;
+                }
+            }
+        }
 
         string reason;
         if (!sim.CanPlay(index, out reason)) { Reject(reason); return; }
@@ -580,14 +725,31 @@ public partial class BattleSystem : MonoBehaviour
         };
         RaiseCardPlayed(data);
 
-        // 打击感放在构图层（整张图小幅转 + 挤压），不折身体：盘腿坐姿一折就露馅。
+        // 出牌反馈走立绘差分：动作是画出来的（attack / guard / skill），
+        // 不再用整图旋转 / 挤压假装发力 —— 那套在 2026-12-08 试玩里被否成"抖一下"。
+        // 差分图还没接上的角色/卡型什么都不做，画面保持待机。
         switch (data.cardType)
         {
-            case CardType.Attack: view.LeanPlayer(-1.2f, 0.26f); break;
-            case CardType.Shield: view.LeanPlayer(0.8f, 0.30f); break;
-            default: view.LeanPlayer(0.5f, 0.26f); break;
+            case CardType.Attack: view.PlayPlayerVariant("attack", 0.36f); break;
+            case CardType.Shield: view.PlayPlayerVariant("guard", 0.40f); break;
+            default: view.PlayPlayerVariant("skill", 0.36f); break;
         }
-        if (cardDescriptionText != null) cardDescriptionText.text = "打出 " + def.Name + "（占 " + def.Duration + " 格）";
+        // 教学期间这行小字已让位给顶部提示条，不再写"打出 X"，只留 6/6 步那句总提示
+        if (!Tutorial.Active && cardDescriptionText != null) cardDescriptionText.text = "打出 " + def.Name + "（占 " + def.Duration + " 格）";
+
+        if (Tutorial.Active)
+        {
+            if (Tutorial.Step == Tutorial.StepGuardGood)
+            {
+                Tutorial.Step = Tutorial.StepWatchBlocked;
+                SetGuide(TutorialGuide());
+            }
+            else if (Tutorial.Step == Tutorial.StepStagger)
+            {
+                Tutorial.Step = Tutorial.StepWatchInterrupted;
+                SetGuide(TutorialGuide());
+            }
+        }
     }
 
     private void Reject(string reason)
@@ -598,9 +760,27 @@ public partial class BattleSystem : MonoBehaviour
 
     // ---------------- 事件 -> 反馈 ----------------
 
+    // 跳字只报三件事：挨了多少、回了多少、卸力成功。
+    // 格挡值 / 回收值 / 回灵能 / 激怒 / 换招这些细节，血条、时间轴和意图框上本来就有，
+    // 再糊一行到屏幕中间只会把画面糊满（2026-12-11 反馈"废话太多"）。
     private void DrainEvents()
     {
         List<CombatEvent> events = sim.DrainEvents();
+        bool enemyLunged = false;
+
+        // 同一边同一 tick 最多只出一条：掉血优先于回血，卸力成功优先于挨打。
+        string playerMain = null;
+        Color playerColor = Color.white;
+        int playerSize = 38;
+        bool playerBurst = false;
+        int playerPrio = -1;
+
+        string enemyMain = null;
+        Color enemyColor = Color.white;
+        int enemySize = 40;
+        bool enemyBurst = false;
+        int enemyPrio = -1;
+
         for (int i = 0; i < events.Count; i++)
         {
             CombatEvent e = events[i];
@@ -608,65 +788,73 @@ public partial class BattleSystem : MonoBehaviour
             {
                 case CombatEventKind.EnemyHurt:
                     view.FlashEnemy(new Color(1f, 0.72f, 0.72f), true);
-                    view.ShowFloat(view.EnemyWorld, "-" + e.Amount, new Color(1f, 0.62f, 0.60f), 40);
                     if (BattleAudio.Instance != null) BattleAudio.Instance.Play("hit");
                     RaiseEnemyDamaged(e.Amount, sim.EnemyHp);
+                    if (enemyPrio < 20)
+                    {
+                        enemyPrio = 20;
+                        enemyMain = "-" + e.Amount;
+                        enemyColor = new Color(1f, 0.62f, 0.60f);
+                        enemySize = e.Amount >= 15 ? 48 : 40;
+                        enemyBurst = true;
+                    }
                     break;
 
                 case CombatEventKind.PlayerHurt:
+                    if (!enemyLunged) { view.PlayEnemyAttack(); enemyLunged = true; }  // 先看见它撞过来，再看到自己掉血
                     view.FlashPlayer(new Color(1f, 0.55f, 0.55f), true);
-                    view.ShowFloat(view.PlayerWorld, "-" + e.Amount, new Color(1f, 0.45f, 0.45f), 36);
                     if (BattleAudio.Instance != null) BattleAudio.Instance.Play("hit_player");
                     RaisePlayerDamaged(e.Amount, sim.PlayerHp);
+                    if (playerPrio < 30)
+                    {
+                        playerPrio = 30;
+                        playerMain = "-" + e.Amount;
+                        playerColor = new Color(1f, 0.50f, 0.46f);
+                        playerSize = e.Amount >= 15 ? 44 : 38;
+                        playerBurst = true;
+                    }
                     break;
 
                 case CombatEventKind.Interrupted:
-                    view.ShowFloat(view.EnemyWorld, "打断！", MintCol, 44);
                     if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_shield");
-                    break;
-
-                case CombatEventKind.Armored:
-                    view.ShowFloat(view.EnemyWorld, "霸体 · 挡不住", new Color(0.86f, 0.74f, 0.45f), 30);
+                    if (enemyPrio < 30)
+                    {
+                        enemyPrio = 30;
+                        enemyMain = "卸力成功";
+                        enemyColor = new Color(1f, 0.84f, 0.42f);
+                        enemySize = 44;
+                        enemyBurst = true;
+                    }
                     break;
 
                 case CombatEventKind.Blocked:
-                    view.ShowFloat(view.PlayerWorld, "格挡 " + e.Amount, new Color(0.55f, 0.78f, 1f), 28);
-                    break;
-
-                case CombatEventKind.Reclaimed:
-                    view.ShowFloat(view.PlayerWorld, "回收 +" + e.Amount, new Color(0.62f, 0.94f, 0.82f), 26);
+                    // 挡下来的那一下也要看见"它撞过来了"，但格挡数值不再跳字。
+                    if (!enemyLunged) { view.PlayEnemyAttack(); enemyLunged = true; }
                     break;
 
                 case CombatEventKind.Healed:
-                {
-                    // 被动回血要写清楚是"格挡换来的"，不然玩家会以为药水多回了一次。
-                    bool passive = !string.IsNullOrEmpty(e.Label) && e.Label.Contains("被动");
                     view.FlashPlayer(new Color(0.7f, 1f, 0.8f));
-                    view.ShowFloat(view.PlayerWorld,
-                        passive ? "格挡回血 +" + e.Amount : "+" + e.Amount,
-                        new Color(0.62f, 0.94f, 0.72f), 32);
                     if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_heal");
-                    break;
-                }
-
-                case CombatEventKind.Enraged:
-                    view.ShowFloat(view.EnemyWorld, "激怒", new Color(1f, 0.78f, 0.4f), 32);
-                    break;
-
-                case CombatEventKind.Breathe:
-                    // 首领换招：时间轴上的下一招往后挪了 Amount 格，这里明说一句，
-                    // 免得玩家以为是自己看错了格子。
-                    view.ShowFloat(view.EnemyWorld, "换招 · 空档 " + e.Amount + " 格",
-                        new Color(0.62f, 0.94f, 0.90f), 30);
+                    if (playerPrio < 8)
+                    {
+                        playerPrio = 8;
+                        playerMain = "+" + e.Amount;
+                        playerColor = new Color(0.62f, 0.96f, 0.74f);
+                        playerSize = 32;
+                        playerBurst = false;
+                    }
                     break;
 
                 case CombatEventKind.Drawn:
-                    if (!string.IsNullOrEmpty(e.Label) && e.Label.Contains("被动"))
-                        view.ShowFloat(view.PlayerWorld, "回灵能", MintCol, 28);
                     if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_draw");
                     break;
             }
         }
+
+        if (playerMain != null)
+            view.ShowFloat(view.PlayerWorld, playerMain, playerColor, playerSize, null, Color.white, playerBurst);
+        if (enemyMain != null)
+            view.ShowFloat(view.EnemyWorld, enemyMain, enemyColor, enemySize, null, Color.white, enemyBurst);
     }
 
     private void UpdateHud()
@@ -680,7 +868,8 @@ public partial class BattleSystem : MonoBehaviour
             classLabel.text = string.IsNullOrEmpty(passive) ? who : who + " · " + passive;
         }
 
-        if (playerHpText != null) playerHpText.text = "HP " + sim.PlayerHp + " / " + sim.PlayerMaxHp;
+        // 乙：血量数字改成罐子上方的「当前 / 上限」
+        if (playerHpText != null) playerHpText.text = sim.PlayerHp + " / " + sim.PlayerMaxHp;
         if (energyText != null) energyText.text = "灵能 " + sim.Energy + " / " + sim.EnergyCap;
         if (gaugeText != null)
         {
@@ -688,9 +877,13 @@ public partial class BattleSystem : MonoBehaviour
             gaugeText.gameObject.SetActive(show);
             if (show) gaugeText.text = "回收 " + sim.Gauge + " / " + sim.GaugeMax;
         }
-        if (enemyHpText != null) enemyHpText.text = sim.Enemy.Name + " " + sim.EnemyHp + " / " + sim.EnemyMaxHp;
+        if (enemyHpText != null) enemyHpText.text = sim.Enemy.Name + "\n" + sim.EnemyHp + " / " + sim.EnemyMaxHp;
 
-        if (view != null) view.SetHpBars(sim.PlayerHp, sim.PlayerMaxHp, sim.EnemyHp, sim.EnemyMaxHp);
+        if (view != null)
+        {
+            view.SetHpBars(sim.PlayerHp, sim.PlayerMaxHp, sim.EnemyHp, sim.EnemyMaxHp);
+            view.SetStageLabel(GameManager.Instance != null ? GameManager.Instance.currentStageIndex : 1);
+        }
         if (stageInfoText != null)
             stageInfoText.text = "Stage " + GameManager.Instance.currentStageIndex + " · " + sim.Enemy.Name;
 
@@ -719,6 +912,28 @@ public partial class BattleSystem : MonoBehaviour
         yield return new WaitForSecondsRealtime(0.9f);
         if (this == null) yield break;
 
+        // 教学关：不记战绩、不进市场、不发奖励，打赢了直接进地图正式开局。
+        if (Tutorial.Active)
+        {
+            bool cleared = win;
+            Tutorial.Active = false;
+            Tutorial.StorySeen = true;
+            if (cleared) Tutorial.Done = true;
+            // 教学关只是教学，不该吃掉正式开局的血：打赢了满血进地图。
+            if (GameManager.Instance != null) GameManager.Instance.currentPlayerHp = sim.PlayerMaxHp;
+            if (cardDescriptionText != null)
+                cardDescriptionText.text = cleared ? "教学结束 · 往下走" : "再来一次";
+            if (!cleared)
+            {
+                yield return new WaitForSecondsRealtime(0.6f);
+                SceneManager.LoadScene("FailScene");
+                yield break;
+            }
+            yield return new WaitForSecondsRealtime(0.4f);
+            SceneManager.LoadScene("MapScene");
+            yield break;
+        }
+
         GameManager gm = GameManager.Instance;
         if (gm == null) yield break;
 
@@ -737,6 +952,10 @@ public partial class BattleSystem : MonoBehaviour
 
         // 打赢了：先把战绩记上，结局屏/奖励屏都从这里取数
         gm.NoteBattleWon(gm.currentStageIndex);
+
+        // 市场：这一格站的是哪个怪种，哪个标的就跌。必须在下面的 SaveSystem.Save() 之前，
+        // 否则存进去的还是没砸盘的价格，读档等于白打。
+        MarketSystem.OnBattleWon(gm.currentEnemySpecies);
 
         if (cardDescriptionText != null) cardDescriptionText.text = "清场完成 · 数据已回收";
 
@@ -787,6 +1006,64 @@ public partial class BattleSystem : MonoBehaviour
             SaveSystem.Save();
             SceneManager.LoadScene("RewardScene");
         }
+    }
+
+    // ---------------- 教学关 ----------------
+
+    /// <summary>教学关那行说明。步骤在 Tutorial.Step 里，文字集中写在这里，改文案只改这一处。</summary>
+    private static string TutorialGuide()
+    {
+        if (Tutorial.Step == Tutorial.StepWatchFirst)
+            return "步骤 1／6：左边竖着的是你的血槽，右边是它的。红块「撞击 8」落在第 4 格 —— 这一下先别挡，看清楚没挡住会怎样。";
+        if (Tutorial.Step == Tutorial.StepGuardGood)
+            return "步骤 2／6：你打出的牌从时间轴最左边的「现在」线开始往右排。点「格挡」，让蓝块盖住第 6 格的红块。";
+        if (Tutorial.Step == Tutorial.StepWatchBlocked)
+            return "步骤 3／6：盯住第 6 格 —— 方块盖住那一格，8 点伤害就一点都打不进来。";
+        if (Tutorial.Step == Tutorial.StepStagger)
+            return "步骤 4／6：下一招「撕咬 24」比盾厚得多，硬挡挡不住。点「卸力」，让它盖住第 11 格 —— 这一整招会直接消失。";
+        if (Tutorial.Step == Tutorial.StepWatchInterrupted)
+            return "步骤 5／6：盯住第 11 格 —— 卸力盖住它之后，这一招零伤害，连血条都不动。";
+        return "步骤 6／6：反击时间。点「普通攻击」两次，它 18 血，两张正好清空。";
+    }
+
+    /// <summary>教学关的步骤推进：每到"玩家该看的东西已经发生"的时刻就停表 / 换一步。</summary>
+    private void StepTutorial()
+    {
+        // 第一拳在第 4 格落下（tick 4 结算完）：立刻停表，让玩家看清"掉血了"，再教怎么挡下一拳。
+        if (Tutorial.Step == Tutorial.StepWatchFirst && sim.Tick >= 4)
+        {
+            Tutorial.Step = Tutorial.StepGuardGood;
+            SetGuide(TutorialGuide());
+        }
+        // 第二拳在第 6 格被格挡挡下；等这一眼看完，tick 9 停表，进卸力课。
+        else if (Tutorial.Step == Tutorial.StepWatchBlocked && sim.Tick >= 9)
+        {
+            Tutorial.Step = Tutorial.StepStagger;
+            SetGuide(TutorialGuide());
+        }
+        // 卸力在第 11 格把「撕咬」整招取消：等玩家看清"零伤害"，tick 11 放开反击。
+        else if (Tutorial.Step == Tutorial.StepWatchInterrupted && sim.Tick >= 11)
+        {
+            Tutorial.Step = Tutorial.StepAttack;
+            SetGuide(TutorialGuide());
+        }
+    }
+
+    /// <summary>改手牌上方那行说明（平时它显示"打出 X / 打不出：…"）。</summary>
+    private void SetGuide(string text)
+    {
+        if (Tutorial.Active)
+        {
+            // 教学提示只写在屏幕上方的提示条里。手牌上方那行 12px 小字原来也写同一句，
+            // 试玩反馈是"跟屏幕上方一模一样，没必要" —— 直接把重复的那行清空。
+            if (view != null) view.SetTutorialGuide(text);
+            if (cardDescriptionText != null) cardDescriptionText.text = string.Empty;
+            return;
+        }
+
+        if (cardDescriptionText == null) return;
+        cardDescriptionText.text = text;
+        cardDescriptionText.color = new Color(0.72f, 0.96f, 0.90f, 1f);
     }
 
     /// <summary>

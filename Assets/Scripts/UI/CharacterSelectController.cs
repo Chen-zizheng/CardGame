@@ -14,7 +14,8 @@ public class CharacterSelectController : MonoBehaviour
     private void Start()
     {
         // 版式写在 UiLayout.cs 里（坐标从代码来，场景里那块灰板只当按钮用）
-        CharacterSelectLayout.Apply(warriorData, rangerData);
+        // v2（千问4 样张落地）：回滚 = 把下一行换回 CharacterSelectLayout.Apply(warriorData, rangerData);
+        CharacterSelectLayoutV2.Apply(warriorData, rangerData);
     }
 
     /// <summary>
@@ -45,7 +46,22 @@ public class CharacterSelectController : MonoBehaviour
             // 1. 让 GameManager 吞下这个角色的所有专属数据！
             GameManager.Instance.StartNewRun(selectedData);
 
-            // 2. 切场景！正式开始肉鸽之旅！
+            // 2. 第一次开局：先在这个界面上盖一层序章，演完再进教学小关。
+            //    台词在 Resources/Story/prologue.txt；教学打通过之后（Tutorial.Done）就不再演。
+            if (!Tutorial.StorySeen)
+            {
+                Canvas canvas = GetComponentInParent<Canvas>();
+                if (canvas == null) canvas = Object.FindObjectOfType<Canvas>();
+
+                ProloguePanel.Show(canvas != null ? canvas.transform : null, () =>
+                {
+                    Tutorial.BeginBattle();
+                    SceneManager.LoadScene("BattleScene");
+                });
+                return;
+            }
+
+            // 3. 看过序章了：直接切场景，正式开始肉鸽之旅。
             SceneManager.LoadScene(nextSceneName);
         }
         else

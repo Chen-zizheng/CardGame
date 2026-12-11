@@ -53,7 +53,7 @@ public class ShopController : MonoBehaviour
 
         if (healButtonText != null)
         {
-            healButtonText.text = "灌注修复 " + healAmount + " 生命\n" + healPrice + " 金币";
+            healButtonText.text = "灌注修复：回复 " + healAmount + " 点生命\n" + healPrice + " 补给点";
         }
 
         GenerateShopRelics(cardGridParent != null ? cardGridParent.parent : transform);
@@ -149,7 +149,7 @@ public class ShopController : MonoBehaviour
 
         if (gm.currentGold < price)
         {
-            if (goldText != null) goldText.text = "补给点数  " + gm.currentGold + "   (不够)";
+            if (goldText != null) goldText.text = "补给点数  " + gm.currentGold + "   (不足)";
             return;
         }
 
@@ -208,7 +208,7 @@ public class ShopController : MonoBehaviour
                 cardView.SetCardInteractable(true);
 
                 // 绑卡前先把价格挂上去（卡片缩到 240 宽之后，描述里再加一行会挤）
-                ScreenLayout.AddCaption(cardObj, cardPrice + " 金币", UiSkin.Mint);
+                ScreenLayout.AddCaption(cardObj, cardPrice + " 补给点", UiSkin.Mint);
 
                 // 绑定购买事件
                 cardView.cardButton.onClick.RemoveAllListeners();
@@ -236,7 +236,7 @@ public class ShopController : MonoBehaviour
         else
         {
             Debug.LogWarning("金币不足，买不起这张牌！");
-            if (goldText != null) goldText.text = "金币  " + GameManager.Instance.currentGold + "   (不够)";
+            if (goldText != null) goldText.text = "补给点数  " + GameManager.Instance.currentGold + "   (不足)";
         }
     }
 
@@ -258,7 +258,7 @@ public class ShopController : MonoBehaviour
             if (GameManager.Instance.currentPlayerHp >= GameManager.Instance.playerMaxHp)
             {
                 Debug.LogWarning("血量已满，不需要回血！");
-                if (healButtonText != null) healButtonText.text = "你不需要治疗";
+                if (healButtonText != null) healButtonText.text = "生命已满，无需修复";
                 return;
             }
 
@@ -271,12 +271,12 @@ public class ShopController : MonoBehaviour
 
             // 回血服务只能买一次，买完禁用按钮
             healButton.interactable = false;
-            if (healButtonText != null) healButtonText.text = "治疗用过了";
+            if (healButtonText != null) healButtonText.text = "已经修复过了";
         }
         else
         {
             Debug.LogWarning("金币不足，无法回血！");
-            if (healButtonText != null) healButtonText.text = "金币不足";
+            if (healButtonText != null) healButtonText.text = "补给点不足";
         }
     }
 

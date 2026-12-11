@@ -86,59 +86,59 @@ namespace CardCombat
             new TalentDef
             {
                 Id = Brace, Name = "铁壁", Icon = "brace", Flag = FlagBrace, Owner = Sweeper, Starter = true,
-                Desc = "所有格挡牌多盖 1 格"
+                Desc = "格挡牌多罩住 1 格。"
             },
             new TalentDef
             {
                 Id = Counter, Name = "回击", Icon = "counter", Flag = FlagCounter, Owner = Sweeper,
-                Desc = "把一次攻击完整挡住（盾比它厚），反伤 " + CounterDamage + " 点"
+                Desc = "完全挡下一击时，反弹 " + CounterDamage + " 点伤害。"
             },
             new TalentDef
             {
                 Id = Scavenge, Name = "拾荒", Icon = "scavenge", Flag = FlagScavenge, Owner = Sweeper,
-                Desc = "每次挡下伤害，回收值额外 +" + ScavengeBonus
+                Desc = "每次挡下伤害时，额外获得 " + ScavengeBonus + " 点回收值。"
             },
             new TalentDef
             {
                 Id = Stock, Name = "存货", Icon = "stock", Flag = FlagStock, Owner = Sweeper,
-                Desc = "回收值上限 +" + StockBonus
+                Desc = "回收值上限提高 " + StockBonus + " 点。"
             },
             new TalentDef
             {
                 Id = Interrupt, Name = "精准卸力", Icon = "interrupt", Flag = FlagInterrupt, Owner = Sweeper,
-                Desc = "卸力打断的招式，反伤 " + InterruptDamage + " 点"
+                Desc = "用卸力取消敌方招式时，反弹 " + InterruptDamage + " 点伤害。"
             },
             new TalentDef
             {
                 Id = Tempo, Name = "节拍", Icon = "tempo", Flag = FlagTempo, Owner = Sweeper,
-                Desc = "每打出一张牌，回收值 +1"
+                Desc = "每打出一张牌，获得 1 点回收值。"
             },
 
             // ---------------- 解剖师：碎牌 / 多段 / 抽牌 ----------------
             new TalentDef
             {
                 Id = Light, Name = "轻装", Icon = "light", Flag = FlagLight, Owner = Dissector, Starter = true,
-                Desc = "只占 1 格的攻击牌 +" + LightBonus + " 伤害"
+                Desc = "占 1 格的攻击牌额外造成 " + LightBonus + " 点伤害。"
             },
             new TalentDef
             {
                 Id = Multi, Name = "连击", Icon = "multi", Flag = FlagMulti, Owner = Dissector,
-                Desc = "多段攻击每一段 +" + MultiBonus + " 伤害"
+                Desc = "多段攻击每段额外造成 " + MultiBonus + " 点伤害。"
             },
             new TalentDef
             {
                 Id = Echo, Name = "余韵", Icon = "echo", Flag = FlagEcho, Owner = Dissector,
-                Desc = "一次抽牌，回收值 +" + EchoGain
+                Desc = "每次抽牌时，获得 " + EchoGain + " 点回收值。"
             },
             new TalentDef
             {
                 Id = Read, Name = "预判", Icon = "read", Flag = FlagRead, Owner = Dissector,
-                Desc = "每场战斗的第一张牌不花灵能"
+                Desc = "每场战斗的第一张牌不消耗灵能。"
             },
             new TalentDef
             {
                 Id = Sprint, Name = "疾走", Icon = "sprint", Flag = FlagSprint, Owner = Dissector,
-                Desc = "打出只占 1 格的牌，回收值 +" + SprintGain
+                Desc = "打出占 1 格的牌时，获得 " + SprintGain + " 点回收值。"
             }
         };
 

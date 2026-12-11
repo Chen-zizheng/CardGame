@@ -19,6 +19,8 @@ public class SavedNode
     public bool visited;
     public bool accessible;
     public int[] links;
+    // 老档没有这个字段，读出来是 null —— MapManager 会按层数补一只，不会崩。
+    public string species;
 }
 
 /// <summary>
@@ -71,6 +73,9 @@ public class SaveFile
     public List<string> talents = new List<string>();
     // 这一局已经读过的事件（EventLibrary 的 id）。不存的话同一局会重复撞见同一段话。
     public List<string> eventsSeen = new List<string>();
+
+    // 市场（价格 / 持仓 / 本层已击杀数）。老存档没有这块，读出来是 null，按种子重开。
+    public MarketSave market;
 }
 
 /// <summary>
@@ -138,6 +143,10 @@ public static class SaveSystem
             string id = string.IsNullOrEmpty(c.id) ? CardLibrary.MapChinese(c.cardName) : c.id;
             if (!string.IsNullOrEmpty(id)) f.deck.Add(id);
         }
+
+        // 市场：价格与持仓。没开市（还没进过地图）就留空，读档时按地图种子重开，
+        // 免得把"第 0 层"这种未初始化状态写进去。
+        if (MarketSystem.Ready) f.market = MarketSystem.Export();
 
         // 地图还没生成好时不写盘，否则一进地图场景就可能用空地图覆盖掉刚读进来的存档
         if (MapManager.Instance == null) return false;
@@ -332,6 +341,11 @@ public static class SaveSystem
             MapManager.Instance.RestoreNodes(pendingNodes);
             pendingNodes = null;
         }
+
+        // 市场：老存档没有这块（或结构对不上）就按这张图的种子重新开市，
+        // 公告跟着种子走，所以读档后看到的价格与公告和这一局是对应的。
+        if (f.market == null || !MarketSystem.Import(f.market))
+            MarketSystem.ResetForNewRun(f.seed);
 
         Debug.Log("[存档] 读档完成：" + f.characterName + " HP " + gm.currentPlayerHp + "/" + gm.playerMaxHp
                   + "，第 " + gm.currentStageIndex + " 层，牌组 " + gm.playerDeck.Count + " 张，遗物 " + gm.relics.Count + " 件");

@@ -60,11 +60,11 @@ public static class CardPalette
     {
         switch (kind)
         {
-            case CardKind.Guard: return "格挡 · 盖住命中格";
+            case CardKind.Guard: return "格挡 · 罩住时间轴挡伤害";
             case CardKind.Stagger: return "卸力 · 取消这一击";
-            case CardKind.Heal: return "回复 · 加血";
+            case CardKind.Heal: return "回复 · 回血";
             case CardKind.Draw: return "抽牌 · 换节奏";
-            default: return "攻击 · 打伤害";
+            default: return "攻击 · 造成伤害";
         }
     }
 }

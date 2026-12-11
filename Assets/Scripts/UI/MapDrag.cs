@@ -79,6 +79,20 @@ public class MapDrag : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragH
         content.anchoredPosition = p;
     }
 
+    /// <summary>
+    /// 把 content 里 y = contentLocalY 的那个点放到视口的竖直 anchor01 处（0=底，1=顶）。
+    /// 只挪视角、不改缩放；之后玩家照样能拖能缩 —— 这不是锁镜头，只是"回来时看这里"。
+    /// </summary>
+    public void FocusContentY(float contentLocalY, float anchor01)
+    {
+        if (content == null || viewport == null) return;
+        float scale = Mathf.Abs(content.localScale.y);
+        float viewportHeight = viewport.rect.height;
+        Vector2 p = content.anchoredPosition;
+        p.y = Mathf.Clamp((anchor01 - 0.5f) * viewportHeight - contentLocalY * scale, minY, maxY);
+        content.anchoredPosition = p;
+    }
+
     public void ZoomBy(float delta)
     {
         if (content == null) return;

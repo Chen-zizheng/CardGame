@@ -79,7 +79,7 @@ public class TalentChoice : MonoBehaviour
         UiSkin.CreateText(_panel, "Kicker", "INSTINCT · 本能", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0f, 248f), new Vector2(800f, 24f), 15f, new Color(0.72f, 0.90f, 0.86f, 0.75f));
 
-        UiSkin.CreateText(_panel, "Title", "这一层又长出一条", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+        UiSkin.CreateText(_panel, "Title", "又长出一条本能", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
             new Vector2(0f, 200f), new Vector2(900f, 52f), 38f, new Color(0.953f, 0.937f, 0.902f, 1f));
 
         _sub = UiSkin.CreateText(_panel, "Sub", "", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
@@ -110,7 +110,7 @@ public class TalentChoice : MonoBehaviour
         int owner = OwnerOf(gm);
         if (_sub != null)
         {
-            _sub.text = "还会长 " + gm.PendingTalents() + " 次";
+            _sub.text = "之后还会长 " + gm.PendingTalents() + " 次";
         }
 
         List<string> offers = TalentLibrary.RollChoices(owner, gm.talents,

@@ -28,4 +28,10 @@ public class MapNode
     public bool isVisited;           // 是否已访问过
     public bool isAccessible;        // 当前是否可到达
     public int[] connectedNodeIds;   // 连接的上层节点ID数组
+
+    // 这一格上站的是谁（EnemyLibrary 里的 id，如 "moth"）。
+    // 以前敌人的种类只由「第几层」决定，于是同一层所有战斗格都是同一只，"打哪个"没得选，
+    // 市场系统把价格和"你打谁"绑在一起后，这条路必须打通：同层不同格可以是不同的族群。
+    // 空字符串 = 老存档没有这个字段，读档后由 MapManager 按层数补上。
+    public string speciesId;
 }

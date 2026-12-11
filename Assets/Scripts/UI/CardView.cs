@@ -105,7 +105,10 @@ public class CardView : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
         }
 
         if (cardBackground != null && data.cardBackgroundSprite != null)
+        {
             cardBackground.sprite = data.cardBackgroundSprite;
+            CardFlow.Bind(cardBackground, data.id, data.cardBackgroundSprite);
+        }
 
         ShowUpgradeBadge(CardLibrary.IsUpgraded(data.id));
     }

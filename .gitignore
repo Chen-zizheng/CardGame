@@ -26,3 +26,8 @@ Thumbs.db
 /Build/
 /Temp/
 /Logs/
+
+# local art experiments and backups (not in repo)
+Docs/art_backup/
+variant_diag.txt
+Docs/会话记录-CardGame-2026-10-31�?1-11.md
