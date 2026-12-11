@@ -198,7 +198,7 @@ public static class MainMenuLayout
     {
         if (parent.Find("CreditLine") != null) return;
 
-        UiSkin.CreateText(parent, "CreditLine", "v0.1  ·  美术致谢 game-icons.net (CC BY 3.0)",
+        UiSkin.CreateText(parent, "CreditLine", "v1.2 开发版  ·  美术致谢 game-icons.net (CC BY 3.0)",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(900f, 30f),
             16f, new Color(Dim.r, Dim.g, Dim.b, 0.55f));
     }

@@ -10,12 +10,12 @@
 
 ## 下载试玩
 
-**[⬇ CardGame-Windows-x64-v1.1.zip（62 MB）](https://github.com/Chen-zizheng/CardGame/releases/download/v1.1.0/CardGame-Windows-x64-v1.1.zip)**
+**[⬇ CardGame-Windows-x64-v1.2.zip（74 MB）](https://github.com/Chen-zizheng/CardGame/releases/download/v1.2.0/CardGame-Windows-x64-v1.2.zip)**
 
 解压双击 `CardGame.exe`，不用装引擎。存档在 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\CardGame`。
 
-> 仓库里的 `main` 已经比这个包新了不少（教学关、市场、新版美术），但**开发中版本还没有重新打包**。
-> v1 的存档与当前结构不兼容，旧档会被清掉重开。
+> 这是 **v1.2 开发版**：教学关、市场原型、六态立绘与攻击手感都在里面，还没有做最终打磨与打包。
+> 更早的 v1.1 见 [releases](https://github.com/Chen-zizheng/CardGame/releases)。旧存档与当前结构不兼容，会被清掉重开。
 
 ---
 

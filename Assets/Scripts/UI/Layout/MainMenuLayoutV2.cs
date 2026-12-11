@@ -408,7 +408,7 @@ public static class MainMenuLayoutV2
 
     private static void StyleCredit(Transform panel)
     {
-        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v0.1 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
+        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v1.2 开发版 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
         Place(credit.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(X, 36f), new Vector2(900f, 20f));
     }
 
