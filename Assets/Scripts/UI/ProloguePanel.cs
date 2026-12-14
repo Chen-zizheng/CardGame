@@ -252,6 +252,8 @@ public class ProloguePanel : MonoBehaviour
     private static List<Line> LoadLines()
     {
         List<Line> result = new List<Line>();
+        GameManager gm = GameManager.Instance;
+        string role = gm != null ? gm.ClassName : "清道夫";
         TextAsset asset = Resources.Load<TextAsset>("Story/prologue");
         if (asset != null)
         {
@@ -265,6 +267,8 @@ public class ProloguePanel : MonoBehaviour
                 string speaker = bar > 0 ? s.Substring(0, bar).Trim() : "";
                 string body = bar > 0 ? s.Substring(bar + 1).Trim() : s;
                 if (body.Length == 0) continue;
+                // 两位处置员各有一句应答，其他角色的台词共用。
+                if ((speaker == "清道夫" || speaker == "解剖师") && speaker != role) continue;
                 if (speaker == "旁白") speaker = "";
                 result.Add(new Line { Speaker = speaker, Text = body });
             }
@@ -272,8 +276,8 @@ public class ProloguePanel : MonoBehaviour
 
         if (result.Count == 0)
         {
-            result.Add(new Line { Speaker = "", Text = "（序章台词还没写。文件在 Resources/Story/prologue.txt。）" });
-            result.Add(new Line { Speaker = "清道夫", Text = "（这里等你自己写。）" });
+            result.Add(new Line { Speaker = "十层夜班", Text = "能来替我十分钟吗？我想上去看看雨。" });
+            result.Add(new Line { Speaker = "", Text = "你刚走到一层，门里就敲了两下。" });
         }
         return result;
     }

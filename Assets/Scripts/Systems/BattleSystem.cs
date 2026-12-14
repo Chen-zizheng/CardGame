@@ -486,13 +486,13 @@ public partial class BattleSystem : MonoBehaviour
 
         // 血量数字：压在左右两支罐子上方。罐子贴屏幕边（CombatView.TankMargin=56，宽 96 → 罐心距边 104），
         // 文字也跟着用左右边缘锚点，窗口比例变了不会跑到屏幕外。
-        Place(playerHpText, new Vector2(0f, 0.5f), new Vector2(104f, 220f), new Vector2(170f, 30f),
-            TextAlignmentOptions.Center, 21, InkCol);
+        Place(playerHpText, new Vector2(0f, 0.5f), new Vector2(104f, 275f), new Vector2(170f, 30f),
+            TextAlignmentOptions.Center, 24, InkCol);
         // Place 会把 pivot 设成 anchor，左锚点 + 左 pivot 会让文字整体偏到罐子右边；
         // 这里改回居中 pivot，数字正好落在罐顶中轴上
         if (playerHpText != null) playerHpText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
-        Place(enemyHpText, new Vector2(1f, 0.5f), new Vector2(-104f, 220f), new Vector2(180f, 56f),
-            TextAlignmentOptions.Center, 17, InkCol);
+        Place(enemyHpText, new Vector2(1f, 0.5f), new Vector2(-104f, 275f), new Vector2(180f, 56f),
+            TextAlignmentOptions.Center, 20, InkCol);
         if (enemyHpText != null) enemyHpText.rectTransform.pivot = new Vector2(0.5f, 0.5f);
 
         // 意图原来挂在右上角，和屏幕中央那行是同一句话（用户 m04245：「删掉」）。
@@ -504,10 +504,10 @@ public partial class BattleSystem : MonoBehaviour
         // 挪到台面上沿那条 21 单位的空带里（原来放规则行、规则行已删），和左端「现在」同一水平线。
         // 2026-12-10 晚：两条轨道合成一条玻璃带（带子上沿 -224），说明行挪到台面上沿那条 24 宽的缝里，
         // 跟带子左上的「现在」同一水平线；带子下面留给「命中 · 第 N 格」。
-        Place(cardDescriptionText, new Vector2(0.5f, 0.5f), new Vector2(0f, -210f), new Vector2(1000f, 14f), TextAlignmentOptions.Center, 12, new Color(0.74f, 0.80f, 0.80f, 1f));
+        Place(cardDescriptionText, new Vector2(0.5f, 0.5f), new Vector2(-210f, -172f), new Vector2(680f, 25f), TextAlignmentOptions.Center, 17, new Color(0.74f, 0.80f, 0.80f, 1f));
         // 这行平时当常驻规则（原来台面上沿那行「挡住「命中」那格才算数」搬过来了），
         // 点牌/被拒时再换成对应的提示 —— 两条轨道之间这条空带只放得下一行，就一行两用。
-        if (cardDescriptionText != null) cardDescriptionText.text = "挡住「命中」那格才算数 · 点一张牌放到轴上";
+        if (cardDescriptionText != null) cardDescriptionText.text = "悬停预览占格，点击出牌。";
 
         if (endTurnButton != null) endTurnButton.gameObject.SetActive(false);
     }
@@ -662,7 +662,7 @@ public partial class BattleSystem : MonoBehaviour
         {
             if (Tutorial.Step == Tutorial.StepWatchFirst)
             {
-                Reject("先看它打过来：这一下别出牌，看清楚红色那块落在第几格");
+                Reject("先看红色的命中标记，这一击暂时不能出牌。");
                 return;
             }
             if (Tutorial.Step == Tutorial.StepGuardGood)
@@ -670,13 +670,13 @@ public partial class BattleSystem : MonoBehaviour
                 CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
                 if (picked == null || picked.Id != CardLibrary.Guard)
                 {
-                    Reject("这一下用「格挡」挡：点蓝色边框那张，让方块盖住第 6 格的红块");
+                    Reject("点「格挡」，让它盖住撞击的命中格。");
                     return;
                 }
             }
             else if (Tutorial.Step == Tutorial.StepWatchBlocked)
             {
-                Reject("先看这一下挡没挡住，马上就好");
+                Reject("格挡已经排好，等撞击命中。");
                 return;
             }
             else if (Tutorial.Step == Tutorial.StepStagger)
@@ -684,13 +684,13 @@ public partial class BattleSystem : MonoBehaviour
                 CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
                 if (picked == null || picked.Id != CardLibrary.Stagger)
                 {
-                    Reject("这一招要用「卸力」取消：点金色边框那张，把它盖到第 11 格上");
+                    Reject("点「卸力」，打断这次撕咬。");
                     return;
                 }
             }
             else if (Tutorial.Step == Tutorial.StepWatchInterrupted)
             {
-                Reject("看第 11 格：卸力马上把这一整招取消");
+                Reject("卸力已经排好，等撕咬被打断。");
                 return;
             }
             else if (Tutorial.Step == Tutorial.StepAttack)
@@ -698,7 +698,7 @@ public partial class BattleSystem : MonoBehaviour
                 CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
                 if (picked != null && picked.Id == CardLibrary.Guard)
                 {
-                    Reject("现在反击：点「普通攻击」");
+                    Reject("现在点「普通攻击」。");
                     return;
                 }
             }
@@ -708,6 +708,7 @@ public partial class BattleSystem : MonoBehaviour
         if (!sim.CanPlay(index, out reason)) { Reject(reason); return; }
 
         CardDef def = sim.Hand[index];
+        int playedDuration = sim.EffectiveDuration(def);
         if (!sim.TryPlay(index, out reason)) { Reject(reason); return; }
 
         view.SetHand(sim, false);
@@ -735,7 +736,7 @@ public partial class BattleSystem : MonoBehaviour
             default: view.PlayPlayerVariant("skill", 0.36f); break;
         }
         // 教学期间这行小字已让位给顶部提示条，不再写"打出 X"，只留 6/6 步那句总提示
-        if (!Tutorial.Active && cardDescriptionText != null) cardDescriptionText.text = "打出 " + def.Name + "（占 " + def.Duration + " 格）";
+        if (!Tutorial.Active && cardDescriptionText != null) cardDescriptionText.text = "打出 " + def.Name + "（占 " + playedDuration + " 格）";
 
         if (Tutorial.Active)
         {
@@ -755,7 +756,7 @@ public partial class BattleSystem : MonoBehaviour
     private void Reject(string reason)
     {
         Debug.LogWarning("[出牌被拒] " + reason);
-        if (cardDescriptionText != null) cardDescriptionText.text = "打不出：" + reason;
+        if (cardDescriptionText != null) cardDescriptionText.text = "无法出牌 · " + reason;
     }
 
     // ---------------- 事件 -> 反馈 ----------------
@@ -885,7 +886,7 @@ public partial class BattleSystem : MonoBehaviour
             view.SetStageLabel(GameManager.Instance != null ? GameManager.Instance.currentStageIndex : 1);
         }
         if (stageInfoText != null)
-            stageInfoText.text = "Stage " + GameManager.Instance.currentStageIndex + " · " + sim.Enemy.Name;
+            stageInfoText.text = Tutorial.Active ? "" : ("第 " + GameManager.Instance.currentStageIndex + " 层    /    " + sim.Enemy.Name);
 
         if (enemyIntentText != null)
         {
@@ -922,7 +923,7 @@ public partial class BattleSystem : MonoBehaviour
             // 教学关只是教学，不该吃掉正式开局的血：打赢了满血进地图。
             if (GameManager.Instance != null) GameManager.Instance.currentPlayerHp = sim.PlayerMaxHp;
             if (cardDescriptionText != null)
-                cardDescriptionText.text = cleared ? "教学结束 · 往下走" : "再来一次";
+                cardDescriptionText.text = cleared ? "教学完成 · 生命已回满" : "再来一次";
             if (!cleared)
             {
                 yield return new WaitForSecondsRealtime(0.6f);
@@ -944,7 +945,7 @@ public partial class BattleSystem : MonoBehaviour
         {
             gm.runWon = false;
             gm.runMaxStage = Mathf.Max(gm.runMaxStage, gm.currentStageIndex);
-            if (cardDescriptionText != null) cardDescriptionText.text = "你被同化了 · 处置记录终止";
+            if (cardDescriptionText != null) cardDescriptionText.text = "处置员失联";
             yield return new WaitForSecondsRealtime(0.5f);
             SceneManager.LoadScene("FailScene");
             yield break;
@@ -957,7 +958,7 @@ public partial class BattleSystem : MonoBehaviour
         // 否则存进去的还是没砸盘的价格，读档等于白打。
         MarketSystem.OnBattleWon(gm.currentEnemySpecies);
 
-        if (cardDescriptionText != null) cardDescriptionText.text = "清场完成 · 数据已回收";
+        if (cardDescriptionText != null) cardDescriptionText.text = "清场完成";
 
         // 战后整备：两职业一样，按已损失生命的 30% 回血。
         // 以前这条只挂在清道夫身上，整局模拟跑出来 37% / 6% —— 差的不是战斗里的手法，
@@ -978,7 +979,7 @@ public partial class BattleSystem : MonoBehaviour
         {
             int bonus = sim.Energy * RelicLibrary.InvoiceGoldPerEnergy;
             gm.currentGold += bonus;
-            if (cardDescriptionText != null) cardDescriptionText.text = "清场完成 · 结算单 +" + bonus + " 补给点";
+            if (cardDescriptionText != null) cardDescriptionText.text = "结算单 +" + bonus + " 补给点";
         }
 
         TryDropRelic(gm);
@@ -1014,16 +1015,16 @@ public partial class BattleSystem : MonoBehaviour
     private static string TutorialGuide()
     {
         if (Tutorial.Step == Tutorial.StepWatchFirst)
-            return "步骤 1／6：左边竖着的是你的血槽，右边是它的。红块「撞击 8」落在第 4 格 —— 这一下先别挡，看清楚没挡住会怎样。";
+            return "1 / 6　先看这一击。左侧是你的生命，右侧是敌人的。红色标记指着「撞击」的命中格。";
         if (Tutorial.Step == Tutorial.StepGuardGood)
-            return "步骤 2／6：你打出的牌从时间轴最左边的「现在」线开始往右排。点「格挡」，让蓝块盖住第 6 格的红块。";
+            return "2 / 6　点「格挡」。牌从「现在」线往右排。只要盖住命中格，就能挡下伤害。";
         if (Tutorial.Step == Tutorial.StepWatchBlocked)
-            return "步骤 3／6：盯住第 6 格 —— 方块盖住那一格，8 点伤害就一点都打不进来。";
+            return "3 / 6　格挡能挡 12 点，这次撞击只有 8 点。看左侧血槽，这一击不会扣血。";
         if (Tutorial.Step == Tutorial.StepStagger)
-            return "步骤 4／6：下一招「撕咬 24」比盾厚得多，硬挡挡不住。点「卸力」，让它盖住第 11 格 —— 这一整招会直接消失。";
+            return "4 / 6　点「卸力」。这次撕咬有 24 点伤害，格挡只能挡住一部分。卸力能取消整招。";
         if (Tutorial.Step == Tutorial.StepWatchInterrupted)
-            return "步骤 5／6：盯住第 11 格 —— 卸力盖住它之后，这一招零伤害，连血条都不动。";
-        return "步骤 6／6：反击时间。点「普通攻击」两次，它 18 血，两张正好清空。";
+            return "5 / 6　卸力盖住了命中格，撕咬会被打断。带「霸体」的招式无法打断。";
+        return "6 / 6　打出两张「普通攻击」，每张 9 点伤害。灵能不够就等一等，每 2 格回复 1 点。";
     }
 
     /// <summary>教学关的步骤推进：每到"玩家该看的东西已经发生"的时刻就停表 / 换一步。</summary>
@@ -1049,7 +1050,7 @@ public partial class BattleSystem : MonoBehaviour
         }
     }
 
-    /// <summary>改手牌上方那行说明（平时它显示"打出 X / 打不出：…"）。</summary>
+    /// <summary>改手牌上方那行说明（平时它显示"打出 X / 无法出牌 · …"）。</summary>
     private void SetGuide(string text)
     {
         if (Tutorial.Active)
@@ -1082,7 +1083,7 @@ public partial class BattleSystem : MonoBehaviour
 
         RelicDef def = RelicLibrary.Get(id);
         if (def != null && cardDescriptionText != null)
-            cardDescriptionText.text = "清场完成 · 拿到遗物「" + def.Name + "」";
+            cardDescriptionText.text = "获得遗物「" + def.Name + "」";
         RefreshRelicRow();
     }
 }

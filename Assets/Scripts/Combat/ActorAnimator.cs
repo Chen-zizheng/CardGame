@@ -142,17 +142,9 @@ public class ActorAnimator : MonoBehaviour
         if (a1 == null || a2 == null || a3 == null) return PlayVariant("attack", hold);
 
         seq = new[] { a1, a2, a3 };
-        // 2026-12-11 晚（用户：三帧看着像三张图跳变，不像一串动作）：
-        // 起手短、突刺最短（越短越快）、收势长；切帧加过渡与残影，同时整张图往前顶一下，
-        // 让"人冲出去了"这件事由位移交代，而不是只靠三张不一样的姿势。
-        // 突刺帧必须有一小段"清清楚楚地停在那一格"的时间，所以它不能比叠化时长短；
-        // 这里 0.36s 分成 0.072 / 0.094 / 0.194，叠化 0.045~0.08，突刺能干净地显示约 0.05s。
-        seqHold = new[]
-        {
-            Mathf.Max(0.05f, hold * 0.20f),
-            Mathf.Max(0.06f, hold * 0.26f),
-            Mathf.Max(0.10f, hold * 0.54f)
-        };
+        // 清道夫蓄力后整步前冲，解剖师的出手更快，定势略长。
+        bool quick = variantKey == "jiepou";
+        seqHold = new[] { hold * (quick ? .16f : .23f), hold * (quick ? .36f : .29f), hold * .48f };
         seqIndex = 0;
         seqT = 0f;
         seqOn = true;
@@ -160,7 +152,7 @@ public class ActorAnimator : MonoBehaviour
         CrossFade(seq[0], 0.60f, 0.07f);
         image.sprite = seq[0];
         if (flash != null) flash.sprite = seq[0];
-        LungeForward(42f, hold * 0.92f);
+        LungeForward(quick ? 108f : 158f, hold);
         return true;
     }
 
@@ -432,7 +424,7 @@ public class ActorAnimator : MonoBehaviour
                     // 突刺那一帧留两道残影，收势再留一道淡的：眼睛看到的是"挥过去的一道"，不是三张图。
                     SpawnGhost(image.sprite, seqIndex == 1 ? -30f : -18f, seqIndex == 1 ? 0.30f : 0.18f);
                     if (seqIndex == 2) SpawnGhost(seq[1], -52f, 0.14f);
-                    CrossFade(seq[seqIndex], seqIndex == 1 ? 0.60f : 0.50f, seqIndex == 1 ? 0.045f : 0.08f);
+                    CrossFade(seq[seqIndex], seqIndex == 1 ? 0.35f : 0.42f, seqIndex == 1 ? 0.032f : 0.06f);
                     image.sprite = seq[seqIndex];
                     if (flash != null) flash.sprite = seq[seqIndex];
                 }
@@ -498,10 +490,26 @@ public class ActorAnimator : MonoBehaviour
         {
             lungeT += dt;
             float u = Mathf.Clamp01(lungeT / lungeDur);
-            float e = u < 0.30f ? u / 0.30f : Mathf.Cos((u - 0.30f) / 0.70f * Mathf.PI * 0.5f);
+            float e;
+            if (lungeAmp < 0f)
+                e = u < .27f ? Mathf.SmoothStep(0f, 1f, u / .27f) : Mathf.SmoothStep(1f, 0f, (u - .27f) / .73f);
+            else
+            {
+                float wind = variantKey == "jiepou" ? .10f : .16f;
+                if (u < wind) e = Mathf.SmoothStep(0f, -.10f, u / wind);
+                else if (u < wind + .17f) e = Mathf.SmoothStep(-.10f, 1f, (u - wind) / .17f);
+                else e = Mathf.SmoothStep(1f, 0f, (u - .45f) / .55f);
+            }
             lx = lungeAmp * e;
         }
 
+        // 只有浮游生物离地。受击、突进及停帧期间保持动作读得清。
+        if (variantKey == "moth" || variantKey == "lord" || variantKey == "eel")
+        {
+            float phase = Time.time * (variantKey == "moth" ? 2.45f : 1.65f);
+            shy += 23f + Mathf.Sin(phase) * 12f;
+            shx += Mathf.Sin(phase * .5f) * 8f;
+        }
         rt.anchoredPosition = basePos + new Vector2(shx + lx, keepFeet + shy);
 
         // ---- 3b. 残影淡出 ----

@@ -60,10 +60,10 @@ public static class CardPalette
     {
         switch (kind)
         {
-            case CardKind.Guard: return "格挡 · 罩住时间轴挡伤害";
-            case CardKind.Stagger: return "卸力 · 取消这一击";
-            case CardKind.Heal: return "回复 · 回血";
-            case CardKind.Draw: return "抽牌 · 换节奏";
+            case CardKind.Guard: return "格挡 · 覆盖命中格可减伤";
+            case CardKind.Stagger: return "卸力 · 打断非霸体招式";
+            case CardKind.Heal: return "回复 · 恢复生命";
+            case CardKind.Draw: return "抽牌 · 补充手牌";
             default: return "攻击 · 造成伤害";
         }
     }

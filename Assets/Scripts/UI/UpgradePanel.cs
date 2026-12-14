@@ -93,7 +93,7 @@ public class UpgradePanel : MonoBehaviour
         pimg.type = Image.Type.Sliced;
         _panel = prt;
 
-        UiSkin.CreateText(prt, "Kicker", "SANDBOX · 强化台",
+        UiSkin.CreateText(prt, "Kicker", "处置科 · 强化台",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -32f), new Vector2(600f, 24f),
             14f, new Color(0.62f, 0.86f, 0.80f), TextAlignmentOptions.Center);
 
@@ -101,7 +101,7 @@ public class UpgradePanel : MonoBehaviour
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -66f), new Vector2(900f, 52f),
             38f, UiSkin.Ink, TextAlignmentOptions.Center);
 
-        UiSkin.CreateText(prt, "Sub", "本局永久生效 · 每张牌只能强化一次",
+        UiSkin.CreateText(prt, "Sub", "强化持续到本局结束，每张牌限一次",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -122f), new Vector2(900f, 26f),
             16f, new Color(0.64f, 0.72f, 0.72f), TextAlignmentOptions.Center);
 
@@ -189,12 +189,12 @@ public class UpgradePanel : MonoBehaviour
         if (b.Block != a.Block) parts.Add("格挡 " + a.Block + " → " + b.Block);
         if (b.Heal != a.Heal) parts.Add("回复 " + a.Heal + " → " + b.Heal);
         if (b.Draw != a.Draw) parts.Add("抽牌 " + a.Draw + " → " + b.Draw);
-        if (b.Cost != a.Cost) parts.Add("灵能 " + a.Cost + " → " + b.Cost);
+        if (b.Cost != a.Cost) parts.Add("灵能消耗 " + a.Cost + " → " + b.Cost);
         if (b.SelfDamage != a.SelfDamage) parts.Add("失去生命 " + a.SelfDamage + " → " + b.SelfDamage);
         if (b.GaugeDamagePercent != a.GaugeDamagePercent)
             parts.Add("回收倍率 " + (a.GaugeDamagePercent / 100f).ToString("0.##") + " → " + (b.GaugeDamagePercent / 100f).ToString("0.##"));
 
-        return parts.Count == 0 ? "强化后无可见数值变化" : string.Join(" · ", parts.ToArray());
+        return parts.Count == 0 ? "强化后数值不变" : string.Join(" · ", parts.ToArray());
     }
 
     private void Pick(int index)

@@ -352,7 +352,7 @@ public class MapView : MonoBehaviour
         if (canvas == null) return;
         if (canvas.transform.Find("MapZoomHint") != null) return;
 
-        TextMeshProUGUI hint = UiSkin.CreateText(canvas.transform, "MapZoomHint", "点击发亮的节点前进 · ESC 菜单",
+        TextMeshProUGUI hint = UiSkin.CreateText(canvas.transform, "MapZoomHint", "点击亮起的节点前进　·　Esc 打开菜单",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 28f), new Vector2(860f, 30f),
             17f, new Color(UiSkin.Dim.r, UiSkin.Dim.g, UiSkin.Dim.b, 0.72f));
         hint.transform.SetAsLastSibling();

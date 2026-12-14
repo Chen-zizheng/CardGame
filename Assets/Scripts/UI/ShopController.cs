@@ -53,7 +53,7 @@ public class ShopController : MonoBehaviour
 
         if (healButtonText != null)
         {
-            healButtonText.text = "灌注修复：回复 " + healAmount + " 点生命\n" + healPrice + " 补给点";
+            healButtonText.text = "回复 " + healAmount + " 点生命\n" + healPrice + " 补给点";
         }
 
         GenerateShopRelics(cardGridParent != null ? cardGridParent.parent : transform);
@@ -76,7 +76,7 @@ public class ShopController : MonoBehaviour
 
         if (pool.Count == 0)
         {
-            UiSkin.CreateText(parent, "RelicSoldOut", "遗物已经集齐了", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+            UiSkin.CreateText(parent, "RelicSoldOut", "遗物已集齐", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(0f, ScreenLayout.RelicY), new Vector2(900f, 40f), 20f, UiSkin.Dim);
             return;
         }
@@ -149,7 +149,7 @@ public class ShopController : MonoBehaviour
 
         if (gm.currentGold < price)
         {
-            if (goldText != null) goldText.text = "补给点数  " + gm.currentGold + "   (不足)";
+            if (goldText != null) goldText.text = "补给点  " + gm.currentGold + "   （不足）";
             return;
         }
 
@@ -177,7 +177,7 @@ public class ShopController : MonoBehaviour
     {
         if (GameManager.Instance != null && goldText != null)
         {
-            goldText.text = "补给点数  " + GameManager.Instance.currentGold;
+            goldText.text = "补给点  " + GameManager.Instance.currentGold;
         }
     }
 
@@ -236,7 +236,7 @@ public class ShopController : MonoBehaviour
         else
         {
             Debug.LogWarning("金币不足，买不起这张牌！");
-            if (goldText != null) goldText.text = "补给点数  " + GameManager.Instance.currentGold + "   (不足)";
+            if (goldText != null) goldText.text = "补给点  " + GameManager.Instance.currentGold + "   （不足）";
         }
     }
 
@@ -258,7 +258,7 @@ public class ShopController : MonoBehaviour
             if (GameManager.Instance.currentPlayerHp >= GameManager.Instance.playerMaxHp)
             {
                 Debug.LogWarning("血量已满，不需要回血！");
-                if (healButtonText != null) healButtonText.text = "生命已满，无需修复";
+                if (healButtonText != null) healButtonText.text = "生命已满";
                 return;
             }
 
@@ -271,7 +271,7 @@ public class ShopController : MonoBehaviour
 
             // 回血服务只能买一次，买完禁用按钮
             healButton.interactable = false;
-            if (healButtonText != null) healButtonText.text = "已经修复过了";
+            if (healButtonText != null) healButtonText.text = "本次已补给";
         }
         else
         {

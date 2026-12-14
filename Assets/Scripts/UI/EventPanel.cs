@@ -204,17 +204,20 @@ public class EventPanel : MonoBehaviour
         if (def.Choices == null || index < 0 || index >= def.Choices.Length) { Close(); return; }
 
         EventChoice choice = def.Choices[index];
-        Apply(gm, choice);
+        string summary = Apply(gm, choice);
 
         // 事件一落地就写盘：地图节点状态、血量、金币都已经变了，
         // 这时候退出游戏不该把这次遭遇"退回"成没发生。
         SaveSystem.Save();
 
-        ShowResult(def, choice);
+        ShowResult(choice, summary);
     }
 
-    private void Apply(GameManager gm, EventChoice c)
+    private string Apply(GameManager gm, EventChoice c)
     {
+        int hp = gm.currentPlayerHp, maxHp = gm.playerMaxHp, gold = gm.currentGold;
+        List<string> changes = new List<string>(4);
+
         // 先算血：涨最大生命要连带涨当前血，否则"最大生命 +12"会读成掉血
         if (c.MaxHp != 0)
         {
@@ -231,25 +234,40 @@ public class EventPanel : MonoBehaviour
         if (!string.IsNullOrEmpty(c.AddCard))
         {
             CardData card = DeckFactory.FromId(c.AddCard);
-            if (card != null) gm.playerDeck.Add(card);
+            if (card != null)
+            {
+                gm.playerDeck.Add(card);
+                changes.Add("获得「" + card.cardName + "」");
+            }
         }
 
-        if (c.RemoveCount > 0) RemoveCards(gm, c.RemoveCount);
+        if (c.RemoveCount > 0) RemoveCards(gm, c.RemoveCount, changes);
 
         // 事件版的「强化一张牌」：走篝火同一套规则（每张只能强化一次），
         // 所以这里只挑还没强化过的，强化满了就什么也不发生 —— 不额外造机制。
-        if (c.UpgradeCount > 0) UpgradeCards(gm, c.UpgradeCount);
+        if (c.UpgradeCount > 0) UpgradeCards(gm, c.UpgradeCount, changes);
 
         if (c.GiveRelic)
         {
             string id = RelicLibrary.RollNew(gm.relics, new SeededRandom(System.Environment.TickCount));
-            if (!string.IsNullOrEmpty(id) && gm.AddRelic(id)) { }
+            if (!string.IsNullOrEmpty(id) && gm.AddRelic(id))
+                changes.Add("获得遗物「" + RelicLibrary.Get(id).Name + "」");
             else gm.currentGold += 80;   // 遗物集齐了就折算成钱，别给一个空选项
         }
+
+        AddChange(changes, "生命上限", gm.playerMaxHp - maxHp);
+        AddChange(changes, "生命", gm.currentPlayerHp - hp);
+        AddChange(changes, "补给点", gm.currentGold - gold);
+        if (changes.Count > 0) return string.Join("　·　", changes.ToArray());
+        if (c.UpgradeCount > 0) return "没有可强化的牌";
+        if (c.RemoveCount > 0) return "最后一张牌已保留";
+        if (c.Heal > 0) return "生命已满";
+        if (c.Hp > 0) return "已保留最后 1 点生命";
+        return "";
     }
 
     /// <summary>随机强化 N 张还没强化过的牌。等价于在篝火上多按了一次「强化」。</summary>
-    private static void UpgradeCards(GameManager gm, int count)
+    private static void UpgradeCards(GameManager gm, int count, List<string> changes)
     {
         SeededRandom rng = new SeededRandom(System.Environment.TickCount ^ 0x2b3f);
         for (int n = 0; n < count; n++)
@@ -266,12 +284,13 @@ public class EventPanel : MonoBehaviour
             if (pool.Count == 0) return;
 
             int idx = pool[rng.Next(pool.Count)];
+            changes.Add("强化「" + gm.playerDeck[idx].cardName + "」");
             gm.playerDeck[idx] = DeckFactory.FromId(CardLibrary.UpgradeOf(gm.playerDeck[idx].id));
         }
     }
 
     /// <summary>优先删「普通攻击」：那是每个人牌组里最多、也最没用的一张。</summary>
-    private static void RemoveCards(GameManager gm, int count)
+    private static void RemoveCards(GameManager gm, int count, List<string> changes)
     {
         SeededRandom rng = new SeededRandom(System.Environment.TickCount ^ 0x51ed);
         for (int n = 0; n < count; n++)
@@ -285,11 +304,13 @@ public class EventPanel : MonoBehaviour
             }
             if (pick < 0) pick = rng.Next(gm.playerDeck.Count);
 
+            CardData removed = gm.playerDeck[pick];
+            changes.Add(removed == null ? "移除 1 张牌" : "移除「" + removed.cardName + "」");
             gm.playerDeck.RemoveAt(pick);
         }
     }
 
-    private void ShowResult(EventDef def, EventChoice choice)
+    private void ShowResult(EventChoice choice, string summary)
     {
         for (int i = _choiceRoot.childCount - 1; i >= 0; i--)
             Destroy(_choiceRoot.GetChild(i).gameObject);
@@ -315,34 +336,18 @@ public class EventPanel : MonoBehaviour
         _panel.sizeDelta = new Vector2(1180f, to);
         _panel.anchoredPosition = new Vector2(0f, (from - to) * 0.5f);
 
-        UiSkin.CreateText(_panel, "Summary", Summary(choice),
+        UiSkin.CreateText(_panel, "Summary", summary,
             new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -summaryY), new Vector2(900f, 30f),
             17f, new Color(0.72f, 0.90f, 0.86f, 0.92f));
 
-        Button go = UiSkin.CreateButton(_panel, "Continue", "继续往下走",
+        Button go = UiSkin.CreateButton(_panel, "Continue", "返回地图",
             new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -buttonTop), new Vector2(360f, 72f), 24f);
         go.onClick.AddListener(Close);
     }
 
-    /// <summary>把这次的实际得失拼成一行，写在结果下面（数字用真实值，不是文案里的承诺）。</summary>
-    private static string Summary(EventChoice c)
+    private static void AddChange(List<string> changes, string label, int delta)
     {
-        List<string> parts = new List<string>(4);
-        if (c.Hp != 0) parts.Add("生命 -" + c.Hp);
-        if (c.Heal != 0) parts.Add("生命 +" + c.Heal);
-        if (c.MaxHp > 0) parts.Add("生命上限 +" + c.MaxHp);
-        if (c.MaxHp < 0) parts.Add("生命上限 " + c.MaxHp);
-        if (c.Gold != 0) parts.Add((c.Gold > 0 ? "+" : "") + c.Gold + " 补给点");
-        if (!string.IsNullOrEmpty(c.AddCard))
-        {
-            CardDef def = CardLibrary.Get(c.AddCard);
-            parts.Add("牌组 +「" + (def != null ? def.Name : c.AddCard) + "」");
-        }
-        if (c.RemoveCount > 0) parts.Add("随机删 " + c.RemoveCount + " 张基础牌");
-        if (c.GiveRelic) parts.Add("随机遗物 1 件");
-        if (c.UpgradeCount > 0) parts.Add("随机强化 " + c.UpgradeCount + " 张牌");
-        if (parts.Count == 0) return "什么也没有改变。";
-        return string.Join("　·　", parts.ToArray());
+        if (delta != 0) changes.Add(label + (delta > 0 ? " +" : " ") + delta);
     }
 
     private void Close()

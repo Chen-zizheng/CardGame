@@ -142,11 +142,25 @@ namespace CardCombat
         }
 
         /// <summary>这一张牌实际要花多少灵能（本场第一张 + 预判 = 0）。</summary>
-        private int EffectiveCost(CardDef def)
+        public int EffectiveCost(CardDef def)
         {
             if (!_readUsed && def.Cost > 0 && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagRead)) return 0;
             return def.Cost;
         }
+        // 与出牌共享同一套占格修正。悬停预览绝不消耗秒表。
+        private bool UseStopwatch(CardDef def)
+        {
+            return !_stopwatchUsed && def.Duration > 1 && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagStopwatch);
+        }
+
+        public int EffectiveDuration(CardDef def)
+        {
+            int length = Math.Max(1, def.Duration);
+            if (UseStopwatch(def)) length--;
+            if (def.Kind == CardKind.Guard && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagBrace)) length++;
+            return length;
+        }
+
         public bool CanPlay(int handIndex, out string reason)
         {
             reason = null;
@@ -176,7 +190,7 @@ namespace CardCombat
                 CardId = def.Id,
                 Name = def.Name,
                 Start = start,
-                End = start + Math.Max(1, def.Duration) - 1,
+                End = start + EffectiveDuration(def) - 1,
                 Damage = def.Damage,
                 Block = def.Block,
                 Heal = def.Heal,
@@ -195,17 +209,7 @@ namespace CardCombat
             if (act.Kind == CardKind.Guard && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagGloves))
                 act.Block += 2;
 
-            // 秒表：每场只有第一张牌能省这一格，用完就没了。
-            if (!_stopwatchUsed && act.End > act.Start && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagStopwatch))
-            {
-                act.End -= 1;
-                _stopwatchUsed = true;
-            }
-
-            // 本能·铁壁：格挡牌朝后多盖一格。它不加厚度只加长度——
-            // 体检台证明格挡的短板是"盖不住长预警"，不是数值不够。
-            if (act.Kind == CardKind.Guard && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagBrace))
-                act.End += 1;
+            if (UseStopwatch(def)) _stopwatchUsed = true;
 
             // 本能·轻装（解剖师）：只占 1 格的攻击牌贴身更快，伤害 +2
             if (act.Kind == CardKind.Attack && def.Duration <= 1

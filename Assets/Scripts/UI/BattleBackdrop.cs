@@ -48,6 +48,7 @@ public static class BattleBackdrop
         img.raycastTarget = false;   // 绝不能吃掉手牌和按钮的点击
         img.color = new Color(0.92f, 0.90f, 0.96f, 1f);
 
+        ShiftRain.Attach(rt, 52);
         go.transform.SetAsFirstSibling();
         return img;
     }

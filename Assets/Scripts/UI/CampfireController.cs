@@ -96,7 +96,7 @@ public class CampfireController : MonoBehaviour
         if (restButton == null || GameManager.Instance == null) return;
         int heal = Mathf.RoundToInt(GameManager.Instance.playerMaxHp * RestHealPercent);
         TextMeshProUGUI label = restButton.GetComponentInChildren<TextMeshProUGUI>(true);
-        if (label != null) label.text = "休息 · 回复 " + heal + " 点生命";
+        if (label != null) label.text = "休息 · 最多回复 " + heal + " 点生命";
     }
 
     private void StyleCampfireButton(Button button, float y)
@@ -118,8 +118,8 @@ public class CampfireController : MonoBehaviour
     {
         if (GameManager.Instance != null)
         {
-            // 营火 = 设施里的「应急充能站」。世界观名词换掉，机制一个字没改。
-            statusText.text = $"应急充能站\n生命 {GameManager.Instance.currentPlayerHp} / {GameManager.Instance.playerMaxHp}";
+            // 营火 = 设施里的「夜班休息室」。世界观名词换掉，机制一个字没改。
+            statusText.text = $"夜班休息室\n生命 {GameManager.Instance.currentPlayerHp} / {GameManager.Instance.playerMaxHp}";
         }
     }
 

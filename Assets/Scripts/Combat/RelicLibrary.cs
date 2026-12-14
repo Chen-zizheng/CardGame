@@ -12,6 +12,7 @@ namespace CardCombat
         public string Id;
         public string Name;
         public string Desc;
+        public string Note;  // 只在图鉴里展开的物件来历
         public int Flag;
     }
 
@@ -36,18 +37,18 @@ namespace CardCombat
 
         public static readonly RelicDef[] All =
         {
-            new RelicDef { Id = Stopwatch, Name = "秒表", Flag = FlagStopwatch,
-                Desc = "每场战斗的第一张牌少占 1 格。" },
-            new RelicDef { Id = Gloves, Name = "橡胶手套", Flag = FlagGloves,
-                Desc = "格挡牌每格多挡下 2 点伤害。" },
-            new RelicDef { Id = Bucket, Name = "拖把桶", Flag = FlagBucket,
-                Desc = "挡下一击后格挡仍有富余时，回复 1 点灵能。" },
-            new RelicDef { Id = Mask, Name = "防毒面具", Flag = FlagMask,
-                Desc = "战斗开始时获得 5 点格挡，持续 3 格。" },
-            new RelicDef { Id = Neon, Name = "霓虹灯牌", Flag = FlagNeon,
-                Desc = "多段攻击每段额外造成 1 点伤害。" },
-            new RelicDef { Id = Invoice, Name = "结算单", Flag = FlagInvoice,
-                Desc = "战斗结束时，每点剩余灵能兑换 " + InvoiceGoldPerEnergy + " 补给点。" },
+            new RelicDef { Id = Stopwatch, Name = "秒表", Note = "表背上刻着「代班用」。分针只能往回拨。", Flag = FlagStopwatch,
+                Desc = "每场战斗中，首张占 2 格或以上的牌少占 1 格。" },
+            new RelicDef { Id = Gloves, Name = "橡胶手套", Note = "领料单上，左手七只，右手一只。库管核过两遍。", Flag = FlagGloves,
+                Desc = "格挡牌每格的格挡值 +2。" },
+            new RelicDef { Id = Bucket, Name = "拖把桶", Note = "桶底一圈小脚印。它走得慢，偶尔还要停下来等谁。", Flag = FlagBucket,
+                Desc = "格挡值高于来袭伤害时，回复 1 点灵能。" },
+            new RelicDef { Id = Mask, Name = "防毒面具", Note = "滤罐上写着「茉莉花」。里面真有一小包干花。", Flag = FlagMask,
+                Desc = "开战时，前 3 格各有 5 点格挡。" },
+            new RelicDef { Id = Neon, Name = "霓虹灯牌", Note = "原来挂在食堂门口。六年了，「今日有鱼」还亮着。", Flag = FlagNeon,
+                Desc = "多段攻击每段伤害 +1。" },
+            new RelicDef { Id = Invoice, Name = "结算单", Note = "末行小字印着「如对本人收购价有异议，请于生前提出」。", Flag = FlagInvoice,
+                Desc = "战斗胜利后，每剩 1 点灵能，获得 " + InvoiceGoldPerEnergy + " 补给点。" },
         };
 
         public static RelicDef Get(string id)

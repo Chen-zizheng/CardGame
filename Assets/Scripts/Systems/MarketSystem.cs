@@ -337,12 +337,12 @@ public static class MarketSystem
     // 公告是"嘴上的消息"，效果下一层就兑现 —— 玩家能提前算，不能赌。
     private static readonly MarketEvent[] Events =
     {
-        new MarketEvent { assetId = "glue", pct = -25, text = "公会要清剿胶市囤货 → 下一层胶市 -25%" },
-        new MarketEvent { assetId = "glue", pct =  25, text = "医馆一批胶料报废，回头抢货 → 下一层胶市 +25%" },
-        new MarketEvent { assetId = "ore",  pct = -30, text = "北区矿脉塌方，供应中断 → 下一层矿脉 -30%" },
-        new MarketEvent { assetId = "ore",  pct =  30, text = "培育所要加建三层培养槽 → 下一层矿脉 +30%" },
-        new MarketEvent { assetId = "moth", pct = -20, text = "蛾粉出口解禁，走私货涌进来 → 下一层蛾粉 -20%" },
-        new MarketEvent { assetId = "moth", pct =  30, text = "蛾粉被外面的人抢购一空 → 下一层蛾粉 +30%" },
+        new MarketEvent { assetId = "glue", pct = -25, text = "冷库断电，冻胶急售。下层胶市 -25%" },
+        new MarketEvent { assetId = "glue", pct =  25, text = "医务室急购封口胶。下层胶市 +25%" },
+        new MarketEvent { assetId = "ore",  pct = -30, text = "旧轨拆完，废矿入库。下层矿脉 -30%" },
+        new MarketEvent { assetId = "ore",  pct =  30, text = "十层加订六道闸门。下层矿脉 +30%" },
+        new MarketEvent { assetId = "moth", pct = -20, text = "换季，滤网回收蛾粉。下层蛾粉 -20%" },
+        new MarketEvent { assetId = "moth", pct =  30, text = "夜班灯厂复工收粉。下层蛾粉 +30%" },
     };
 
     /// <summary>按「地图种子 + 层号」摇一条公告。同一张图同一层永远是同一条，读档不会换。</summary>

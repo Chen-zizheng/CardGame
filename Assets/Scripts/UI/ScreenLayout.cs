@@ -33,7 +33,7 @@ public static class ScreenLayout
 
         HideLegacyTexts(canvas.transform, "请选择一张卡牌");
         AddScrim(canvas.transform, 0.34f);
-        AddHeader(canvas.transform, "清场完成", "带走一件", "SALVAGE");
+        AddHeader(canvas.transform, "清场完成", "选一张牌带走，或跳过", "SALVAGE");
         PrepareCardRow(cardGridParent);
 
         if (skipButton != null)
@@ -71,7 +71,7 @@ public static class ScreenLayout
         if (healButton != null)
         {
             if (healButtonText != null) AdoptAsLabel(healButton, healButtonText);
-            EnsureLabel(healButton, "灌注修复");
+            EnsureLabel(healButton, "补充生命");
             UiSkin.SetRect(healButton.gameObject, new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
                 new Vector2(-196f, BottomY), new Vector2(360f, 84f));
             UiSkin.StyleButton(healButton, 21f, ButtonFill, ButtonEdge, UiSkin.Ink);

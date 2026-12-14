@@ -16,7 +16,7 @@ public static class MainMenuLayoutV2
     private static readonly Color Hi    = new Color(0.8745f, 0.9725f, 0.9451f, 1f); // #DFF8F1
     private static readonly Color Ac    = new Color(0.5765f, 0.9176f, 0.8588f, 1f); // #93EADB
     private static readonly Color Ink   = new Color(0.0902f, 0.0667f, 0.1490f, 1f); // #171126
-    private static readonly Color Scrim = new Color(0.0510f, 0.0314f, 0.0902f, 1f); // #0D0817
+    private static readonly Color Scrim = new Color(0.018f, 0.052f, 0.071f, 1f); // #0D0817
     private static Color T(float a) { return new Color(Hi.r, Hi.g, Hi.b, a); }
     private static readonly Color Clear = new Color(0f, 0f, 0f, 0f);
 
@@ -103,6 +103,7 @@ public static class MainMenuLayoutV2
         img.raycastTarget = false;
         if (img.sprite == null) img.color = new Color(0.055f, 0.047f, 0.086f, 1f);   // 图没导进来时保持原来的深底，不留白
 
+        ShiftRain.Attach(rt, 88);
         if (go.GetComponent<FullBleedImage>() == null) go.AddComponent<FullBleedImage>();
     }
 
@@ -182,7 +183,7 @@ public static class MainMenuLayoutV2
     private static void StyleTitle(Transform panel)
     {
         TextMeshProUGUI kicker = EnsureText(panel, "TitleKicker",
-            "处置科 · 外勤记录 <color=#93EADB>CT-09</color>", 12f, T(0.72f), 31.7f);
+            "夜班记录   /   处置科 <color=#93EADB>CT-09</color>", 17f, T(0.88f), 14f);
         Place(kicker.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(X, -150f), new Vector2(700f, 20f));
 
         GameObject titleObj = GameObject.Find("TitleText");
@@ -192,11 +193,11 @@ public static class MainMenuLayoutV2
             if (t != null)
             {
                 t.text = "深渊培育所";
-                t.fontSize = 68f; t.fontStyle = FontStyles.Bold;
+                t.fontSize = 84f; t.fontStyle = FontStyles.Bold;
                 t.enableAutoSizing = false;
                 t.alignment = TextAlignmentOptions.TopLeft;
                 t.color = T(1f);
-                t.characterSpacing = 6.25f;
+                t.characterSpacing = 4f;
                 t.raycastTarget = false;
             }
             Place(titleObj.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(X, -196f), new Vector2(600f, 100f));
@@ -217,9 +218,10 @@ public static class MainMenuLayoutV2
             ggo.transform.SetSiblingIndex(titleObj.transform.GetSiblingIndex());
         }
 
-        // 副标题/介绍行整条删掉：定名后标题自己站得住，再加一句"往下清场"就俗了
-        TextMeshProUGUI sub = EnsureText(panel, "TitleSub", "", 16f, T(0.52f), 3.75f);
-        sub.gameObject.SetActive(false);
+        TextMeshProUGUI sub = EnsureText(panel, "TitleSub", "交 班    /    雨停之前，带它们上去。", 21f, new Color32(246,205,142,255), 3f);
+        sub.gameObject.SetActive(true);
+        sub.alignment = TextAlignmentOptions.Left;
+        Place(sub.rectTransform, new Vector2(0f,1f), new Vector2(0f,1f), new Vector2(X + 4f,-302f), new Vector2(670f,34f));
     }
 
     // ---------- 存档 chip + HP 微条（数据仍来自 SaveSystem.Peek） ----------
@@ -245,7 +247,7 @@ public static class MainMenuLayoutV2
         int maxHp = f == null ? 1 : Mathf.Max(1, f.maxHp);
         int cards = f == null || f.deck == null ? 0 : f.deck.Count;
 
-        TextMeshProUGUI cap = EnsureText(old, "ChipCaption", "之前的一局 · " + who + " · 第 " + stage + " 层", 13f, T(0.72f), 0f);
+        TextMeshProUGUI cap = EnsureText(old, "ChipCaption", "上次存档 · " + who + " · 第 " + stage + " 层", 13f, T(0.72f), 0f);
         Place(cap.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -16f), new Vector2(360f, 20f));
 
         Transform track = old.Find("HpTrack");
@@ -408,7 +410,7 @@ public static class MainMenuLayoutV2
 
     private static void StyleCredit(Transform panel)
     {
-        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v1.2 开发版 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
+        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v1.3   交班 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
         Place(credit.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(X, 36f), new Vector2(900f, 20f));
     }
 

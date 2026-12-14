@@ -141,69 +141,71 @@ namespace CardCombat
         private static readonly Dictionary<string, CardDef> Table = new Dictionary<string, CardDef>
         {
             // ---- 通用 ----
-            { Basic, Make(Basic, "普通攻击", "占 2 格，造成 9 点伤害。", CardKind.Attack, 1, 2, 9) },
-            { Quick, Make(Quick, "快斩", "占 1 格，造成 8 点伤害。", CardKind.Attack, 1, 1, 8) },
-            { Heavy, Make(Heavy, "重击", "占 4 格，造成 18 点伤害。", CardKind.Attack, 2, 4, 18) },
-            { Guard, Make(Guard, "格挡", "占 3 格，期间每格挡下 12 点伤害。", CardKind.Guard, 1, 3, 0, 12) },
-            { Barrier, Make(Barrier, "长盾", "占 5 格，期间每格挡下 14 点伤害。", CardKind.Guard, 2, 5, 0, 14) },
-            { Stagger, Make(Stagger, "卸力", "占 2 格，取消期间格子上的敌方攻击。", CardKind.Stagger, 3, 2) },
-            { Potion, Make(Potion, "回复药水", "占 2 格，回复 9 点生命。", CardKind.Heal, 1, 2, 0, 0, 9) },
+            { Basic, Make(Basic, "普通攻击", CardKind.Attack, 1, 2, 9) },
+            { Quick, Make(Quick, "快斩", CardKind.Attack, 1, 1, 8) },
+            { Heavy, Make(Heavy, "重击", CardKind.Attack, 2, 4, 18) },
+            { Guard, Make(Guard, "格挡", CardKind.Guard, 1, 3, 0, 12) },
+            { Barrier, Make(Barrier, "长盾", CardKind.Guard, 2, 5, 0, 14) },
+            { Stagger, Make(Stagger, "卸力", CardKind.Stagger, 3, 2) },
+            { Potion, Make(Potion, "回复药水", CardKind.Heal, 1, 2, 0, 0, 9) },
 
             // ---- 战士 ----
-            { Lunge, Make(Lunge, "猛袭", "占 2 格，造成 13 点伤害。", CardKind.Attack, 2, 2, 13) },
-            { Bloodlust, Make(Bloodlust, "嗜血", "占 3 格，造成 12 点伤害，失去 3 点生命。", CardKind.Attack, 1, 3, 12, 0, 0, 0, 3) },
-            { Burning, Make(Burning, "燃烧血液", "占 4 格，造成 22 点伤害，失去 5 点生命。", CardKind.Attack, 2, 4, 22, 0, 0, 0, 5) },
+            { Lunge, Make(Lunge, "猛袭", CardKind.Attack, 2, 2, 13) },
+            { Bloodlust, Make(Bloodlust, "嗜血", CardKind.Attack, 1, 3, 12, 0, 0, 0, 3) },
+            { Burning, Make(Burning, "燃烧血液", CardKind.Attack, 2, 4, 22, 0, 0, 0, 5) },
 
             // ---- 清道夫·回收（格挡吸收 → 回收值 → 一次性清算）----
-            { Haul, Make(Haul, "清运", "占 2 格，造成 4 点伤害，附加回收值 1.4 倍的伤害，清空回收值。", CardKind.Attack, 2, 2, 4,
+            { Haul, Make(Haul, "清运", CardKind.Attack, 2, 2, 4,
                 0, 0, 0, 0, 0, 0, 140, true) },
-            { Compact, Make(Compact, "压实", "占 3 格，期间每格挡下 10 点伤害，挡下量的 75% 存入回收值。", CardKind.Guard, 1, 3, 0,
+            { Compact, Make(Compact, "压实", CardKind.Guard, 1, 3, 0,
                 10, 0, 0, 0, 0, 0, 0, false, 1.5f) },
-            { Scrap, Make(Scrap, "废料铲", "占 3 格，造成 8 点伤害，附加回收值 0.4 倍的伤害，保留回收值。", CardKind.Attack, 2, 3, 8,
+            { Scrap, Make(Scrap, "废料铲", CardKind.Attack, 2, 3, 8,
                 0, 0, 0, 0, 0, 0, 40, false) },
 
             // ---- 清道夫·重装（第二批）----
             // 铁墙：一张盖住 4 格，专治霸体招（霸体不能卸力，只能硬挡）。
-            { Bulwark, Make(Bulwark, "铁墙", "占 4 格，期间每格挡下 22 点伤害。", CardKind.Guard, 2, 4, 0, 22) },
+            { Bulwark, Make(Bulwark, "铁墙", CardKind.Guard, 2, 4, 0, 22) },
             // 扫拖：介于废料铲（×0.4 保留）与清运（×1.4 清空）之间，保留弹药的中号清算。
-            { Sweep, Make(Sweep, "扫拖", "占 3 格，造成 6 点伤害，附加回收值 0.8 倍的伤害，保留回收值。", CardKind.Attack, 2, 3, 6,
+            { Sweep, Make(Sweep, "扫拖", CardKind.Attack, 2, 3, 6,
                 0, 0, 0, 0, 0, 0, 80, false) },
             // 靠住：小牌，专门塞进一格缝隙，顺便把挡下来的量乘 1.2 存进回收。
-            { Brace, Make(Brace, "靠住", "占 2 格，期间每格挡下 10 点伤害，挡下量的 60% 存入回收值。", CardKind.Guard, 1, 2, 0,
+            { Brace, Make(Brace, "靠住", CardKind.Guard, 1, 2, 0,
                 10, 0, 0, 0, 0, 0, 0, false, 1.2f) },
             // 掏底：他的牌都大，卡手是主要死因，给一张一格的换手牌。
-            { Dredge, Make(Dredge, "掏底", "占 1 格，抽 2 张牌，失去 1 点生命。", CardKind.Draw, 1, 1, 0, 0, 0, 2, 1) },
+            { Dredge, Make(Dredge, "掏底", CardKind.Draw, 1, 1, 0, 0, 0, 2, 1) },
 
             // ---- 游侠 ----
-            { Combo, Make(Combo, "连环刺", "占 3 格，每格造成 7 点伤害，共 21 点。", CardKind.Attack, 2, 3, 7, 0, 0, 0, 0, 1) },
-            { Haste, Make(Haste, "加速", "占 1 格，抽 2 张牌，回复 1 点灵能。", CardKind.Draw, 1, 1, 0, 0, 0, 2, 0, 0, 1) },
-            { Overdraw, Make(Overdraw, "透支", "占 1 格，抽 2 张牌，失去 4 点生命。", CardKind.Draw, 0, 1, 0, 0, 0, 2, 4) },
+            { Combo, Make(Combo, "连环刺", CardKind.Attack, 2, 3, 7, 0, 0, 0, 0, 1) },
+            { Haste, Make(Haste, "加速", CardKind.Draw, 1, 1, 0, 0, 0, 2, 0, 0, 1) },
+            { Overdraw, Make(Overdraw, "透支", CardKind.Draw, 0, 1, 0, 0, 0, 2, 4) },
 
             // ---- 解剖师·快刀（第二批）----
             // 细针：一格的小刀口，带回血，专门补最后一格。
-            { Needle, Make(Needle, "细针", "占 1 格，造成 7 点伤害，回复 2 点生命。", CardKind.Attack, 1, 1, 7, 0, 2) },
+            { Needle, Make(Needle, "细针", CardKind.Attack, 1, 1, 7, 0, 2) },
             // 剥皮：两格两段，霓虹灯牌 / 本能·连击每段都吃加成。
-            { Flay, Make(Flay, "剥皮", "占 2 格，每格造成 5 点伤害，共 10 点。", CardKind.Attack, 1, 2, 5, 0, 0, 0, 0, 1) },
+            { Flay, Make(Flay, "剥皮", CardKind.Attack, 1, 2, 5, 0, 0, 0, 0, 1) },
             // 抽髓：慢一点的高伤 + 回血，把她的续航补上。
-            { Siphon, Make(Siphon, "抽髓", "占 3 格，造成 11 点伤害，回复 4 点生命。", CardKind.Attack, 2, 3, 11, 0, 4) },
+            { Siphon, Make(Siphon, "抽髓", CardKind.Attack, 2, 3, 11, 0, 4) },
             // 换气：零灵能的一格循环，抽一张、回一点，让节奏不断。
-            { Tempo, Make(Tempo, "换气", "占 1 格，抽 1 张牌，回复 1 点灵能。", CardKind.Draw, 0, 1, 0, 0, 0, 1, 0, 0, 1) }
+            { Tempo, Make(Tempo, "换气", CardKind.Draw, 0, 1, 0, 0, 0, 1, 0, 0, 1) }
         };
 
-        private static CardDef Make(string id, string name, string desc, CardKind kind,
+        private static CardDef Make(string id, string name, CardKind kind,
             int cost, int duration, int damage = 0, int block = 0, int heal = 0, int draw = 0,
             int selfDamage = 0, int hitsPerTick = 0, int energyGain = 0,
             int gaugeDamagePercent = 0, bool consumeGauge = false, float gaugeGainMul = 1f)
         {
-            return new CardDef
+            CardDef card = new CardDef
             {
-                Id = id, Name = name, Desc = desc, Kind = kind,
+                Id = id, Name = name, Kind = kind,
                 Cost = cost, Duration = duration, Damage = damage, Block = block,
                 Heal = heal, Draw = draw, SelfDamage = selfDamage,
                 HitsPerTick = hitsPerTick, EnergyGain = energyGain,
                 GaugeDamagePercent = gaugeDamagePercent, ConsumeGauge = consumeGauge,
                 GaugeGainMul = gaugeGainMul
             };
+            card.Desc = Describe(card);
+            return card;
         }
 
         /// <summary>强化牌的后缀。存档里存 "haul+"，牌图书馆认得它。</summary>
@@ -270,33 +272,36 @@ namespace CardCombat
             return up;
         }
 
-        /// <summary>用字段拼一句描述。强化牌的数值是现算的，文案也只好现拼。</summary>
+        /// <summary>基础牌和强化牌共用一套文字，时机与效果取自牌面数据。</summary>
         public static string Describe(CardDef d)
         {
-            string s = "占 " + d.Duration + " 格，";
+            string head = "占 " + d.Duration + " 格。";
             if (d.Kind == CardKind.Stagger)
+                return head + "覆盖命中格可打断整招，霸体除外。";
+            if (d.Kind == CardKind.Guard)
             {
-                s += "取消期间格子上的敌方攻击";
+                string block = head + "每格最多挡 " + d.Block + " 点伤害。";
+                if (d.GaugeGainMul > 1f)
+                    block += "将挡下伤害的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 转为回收值。";
+                return block;
             }
-            else
+            if (d.HitsPerTick > 0)
+                return head + "每格造成 " + d.Damage + " 点伤害，共 " + d.Damage * d.Duration + " 点。";
+
+            List<string> effects = new List<string>(4);
+            if (d.Damage > 0)
             {
-                if (d.Damage > 0)
-                {
-                    s += d.HitsPerTick > 0
-                        ? "每格造成 " + d.Damage + " 点伤害，共 " + (d.Damage * d.Duration) + " 点"
-                        : "造成 " + d.Damage + " 点伤害";
-                }
-                if (d.Block > 0) s += (d.Damage > 0 ? "，" : "") + "期间每格挡下 " + d.Block + " 点伤害";
-                if (d.GaugeDamagePercent > 0) s += "，附加回收值 " + (d.GaugeDamagePercent / 100f).ToString("0.##") + " 倍的伤害";
-                if (d.Heal > 0) s += "，回复 " + d.Heal + " 点生命";
-                if (d.Draw > 0) s += "，抽 " + d.Draw + " 张牌";
-                if (d.EnergyGain > 0) s += "，回复 " + d.EnergyGain + " 点灵能";
+                string damage = d.Damage.ToString();
+                if (d.GaugeDamagePercent > 0)
+                    damage += " + 回收值 × " + (d.GaugeDamagePercent / 100f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+                effects.Add("造成 " + damage + " 点伤害");
+                if (d.GaugeDamagePercent > 0) effects.Add(d.ConsumeGauge ? "清空回收值" : "保留回收值");
             }
-            if (d.SelfDamage > 0) s += "，失去 " + d.SelfDamage + " 点生命";
-            if (d.GaugeDamagePercent > 0) s += d.ConsumeGauge ? "，清空回收值" : "，保留回收值";
-            // 基础折算比例读 CombatConfig 默认值（50 = 挡下量的一半），乘上牌自己的倍率再写进文案。
-            if (d.GaugeGainMul > 1f) s += "，挡下量的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 存入回收值";
-            return s + "。";
+            if (d.Heal > 0) effects.Add("回复 " + d.Heal + " 点生命");
+            if (d.Draw > 0) effects.Add("抽 " + d.Draw + " 张牌");
+            if (d.EnergyGain > 0) effects.Add("回复 " + d.EnergyGain + " 点灵能");
+            if (d.SelfDamage > 0) effects.Add("失去 " + d.SelfDamage + " 点生命");
+            return head + (d.Duration > 1 ? "末格" : "") + string.Join("，", effects.ToArray()) + "。";
         }
 
         /// <summary>

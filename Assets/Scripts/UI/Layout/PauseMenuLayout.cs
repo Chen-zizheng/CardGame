@@ -53,7 +53,7 @@ public static class PauseMenuLayout
 
         s.Add(new UiEl
         {
-            Name = "SaveNote", Kind = UiKind.Text, Text = "已存档 · 可从「继续游戏」接上",
+            Name = "SaveNote", Kind = UiKind.Text, Text = "从主菜单继续时，未完成的战斗会重新开始",
             ColorKey = "dim", Alpha = 0.55f,
             AnchorX = 0.5f, AnchorY = 0.5f,
             PosX = 0f, PosY = -186f, Width = 660f, Height = 26f, FontSize = 15f

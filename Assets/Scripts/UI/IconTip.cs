@@ -61,8 +61,7 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
 
         string body = src.Body != null ? src.Body : "";
         float width = 340f;
-        int lines = Mathf.Max(1, Mathf.CeilToInt(body.Length / 22f));
-        float height = 40f + lines * 21f;
+        float height = 61f;
 
         _panel = new GameObject("IconTip", typeof(RectTransform));
         _panel.transform.SetParent(canvas.transform, false);
@@ -85,6 +84,12 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -34f), new Vector2(width - 32f, height - 40f),
             13.5f, new Color(0.88f, 0.91f, 0.90f, 1f), TextAlignmentOptions.TopLeft);
         desc.lineSpacing = 6f;
+        desc.enableWordWrapping = true;
+        // 图鉴的牌效和强化预览分行显示，按实际换行留出高度。
+        float bodyHeight = Mathf.Max(21f, Mathf.Ceil(desc.GetPreferredValues(body, width - 32f, 0f).y) + 4f);
+        height = bodyHeight + 40f;
+        desc.rectTransform.sizeDelta = new Vector2(width - 32f, bodyHeight);
+        rt.sizeDelta = new Vector2(width, height);
 
         // 摆到图标正上方：Overlay 画布下相机传 null 即可换算
         RectTransform canvasRect = canvas.transform as RectTransform;
@@ -96,7 +101,9 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
             float half = width * 0.5f;
             float limit = canvasRect.rect.width * 0.5f - half - 12f;
             local.x = Mathf.Clamp(local.x, -limit, limit);
-            rt.anchoredPosition = local + new Vector2(0f, 30f);
+            float y = local.y + 30f;
+            y = Mathf.Min(y, canvasRect.rect.height * 0.5f - height - 12f);
+            rt.anchoredPosition = new Vector2(local.x, y);
         }
     }
 }

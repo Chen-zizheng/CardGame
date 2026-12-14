@@ -21,11 +21,9 @@ public static class CharacterCopy
 
         if (data.passiveSkill == PassiveSkillType.Dissector_Tempo)
         {
-            return "她以前在培育所做解剖，手很稳，认得每一根神经。"
-                 + "楼塌那天，她只带了自己的刀和一只没做完的标本出来。";
+            return "楼塌那天，她带出来一只没做完的标本。上个月，它学会了隔着玻璃吹她教的那支曲子。";
         }
 
-        return "她在下层的回收站长大，靠捡别人丢掉的东西过日子。铁皮、断电线，到她手里都能再用一次。"
-             + "她性子慢，但认定的事不会放手。";
+        return "她在下层回收站长大。谁家把东西卖给她，一星期内都能原价赎回。她知道有人只是等着发薪。";
     }
 }

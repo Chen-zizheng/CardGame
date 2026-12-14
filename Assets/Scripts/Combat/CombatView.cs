@@ -22,14 +22,14 @@ public class CombatView : MonoBehaviour
     // 2026-12-10 晚：两条轨道合成一条玻璃带（参考 Docs\美术风格试片\战斗_概念8_走廊即牌桌.jpg）。
     // 带子 88 高、10 格 x 150 宽；双方方块都画在同一条带子上，整格占位与格子宽度都没变。
     private const float SlotH = 88f;
-    private const float BandY = -268f;     // 玻璃带中心：上沿 -224（让开台面边），下沿 -312
+    private const float BandY = -230f;     // 玻璃带中心：上沿 -186，下沿 -274
     private const float BandTaper = 0.90f;    // 顶边宽 / 底边宽：参考图 0.948 太保守，0.90 让透视一眼看得出来
 
     // ---- 手牌 ----
     private const float CardW = 150f;
     private const float CardH = 224f;
     private const float CardGap = 18f;
-    private const float HandY = -450f;   // 乙-v3：格子加高后手牌下移 8，卡底离屏幕底留 9
+    private const float HandY = -432f;   // 底边留出 9 个设计单位
 
     // ---- 站位（2026-12-08 低机位走廊场景）----
     // 背景换成一点透视的走廊（CAM_C 低机位），镜头压到地面附近，所以人物必须"站在地上"。
@@ -40,25 +40,25 @@ public class CombatView : MonoBehaviour
     // 画布里人物占 1063/1216、脚底离图底 40px → 想让"人物身体"仍是 600 高：H = 600 / (1063/1216) ≈ 686，
     // 此时图底在 y = 20.7-343 = -322.3、脚底 = -322.3+0.0329*686 ≈ -300，落地不变。
     // 2026-12-10 乙：立绘抬高到操作台后面（脚底线约 -200），不再被两条轨道横穿小腿。
-    private const float ActorPlayerX = -470f;
-    private const float ActorPlayerY = 120f;   // 脚底 = ConsoleTopY，人是站在台子后面
-    private const float ActorEnemyX = 300f;
+    private const float ActorPlayerX = -389f;
+    private const float ActorPlayerY = 137f;   // 脚底 = ConsoleTopY，人是站在台子后面
+    private const float ActorEnemyX = 373f;
     // 2026-12-10 怪物重画：Enemy/*.png 已换成"内容裁到画布边"的 1024 方图，底部留白只剩 4~5px。
     // 脚底对齐 ConsoleTopY：imageBottom = ConsoleTopY - (5/1024)*H ≈ -202.5 → Y = imageBottom + H/2 ≈ 57.5。
-    private const float ActorEnemyY = 56f;
-    private const float ActorPlayerH = 640f;
+    private const float ActorEnemyY = 92f;
+    private const float ActorPlayerH = 614f;
     private const float ActorEnemyH = 520f;
 
     // ---- 乙：底部操作台 / 生命维持罐 / 层数表盘（2026-12-10）----
     // 时间轴与手牌都装进这块台面里；立绘画在台面之前（更远），台面盖住它们的脚。
-    private const float ConsoleTopY = -200f;
+    private const float ConsoleTopY = -158f;
     // 乙-v2：左右两侧改成贴屏幕边缘定位。之前用画布中心固定坐标（±878），
     // 在 Free Aspect（1.61:1）下可见画布半宽只有约 915，罐子/表盘会被切掉半截。
     private const float TankMargin = 56f;    // 罐子离屏幕左右边的距离
     private const float TankW = 96f;
     private const float TankH = 380f;
     private const float DialMargin = 40f;    // 表盘离右上角的距离
-    private const float HandScale = 0.72f;   // 224*0.72=161：卡顶让开加高后的敌方轨道，卡底离屏幕底留 9
+    private const float HandScale = 0.88f;   // 手牌不多时的上限；满手时按可用宽度缩放
 
     private static readonly Color Ink = new Color(0.953f, 0.937f, 0.902f, 1f);
     private static readonly Color Dim = new Color(0.55f, 0.62f, 0.62f, 1f);
@@ -78,6 +78,7 @@ public class CombatView : MonoBehaviour
 
     private class CardSlot
     {
+        public int shownDuration;
         public RectTransform rt;
         public Image bg;
         public TextMeshProUGUI name;
@@ -173,6 +174,7 @@ public class CombatView : MonoBehaviour
         view.BuildConsole();          // 前景操作台：轨道与手牌都装进去
         view.BuildLayerDial();        // 右上角层数表盘
 
+        view.BuildPlan();
         view.BuildBandLabels();   // 「现在」+ 命中标注；我方/敌方行标随两条轨道一起删了
 
         view.BuildVitalTanks();       // 左右生命维持罐（替掉原来的两条横血条）
@@ -244,9 +246,10 @@ public class CombatView : MonoBehaviour
         // 格号：小字压在格子底部，只在「数第几格」的时候看见它。
         for (int i = 0; i < SlotCount; i++)
         {
-            TextMeshProUGUI num = MakeText("Num" + i, rt, (i + 1).ToString(), 9,
+            TextMeshProUGUI num = MakeText("Num" + i, rt, (i + 1).ToString("00"), 14,
                 new Color(0.80f, 0.95f, 0.90f, 0.26f), TextAlignmentOptions.Center,
                 new Vector2(bandMesh.XAt(i + 0.5f, 0.16f), (0.16f - 0.5f) * SlotH), new Vector2(26f, 14f));
+            numbers[i] = num;
             num.raycastTarget = false;
         }
 
@@ -378,17 +381,77 @@ public class CombatView : MonoBehaviour
     /// 带子上的字：「现在」贴在 0 号格起点左上；命中标注跟着 End 格走（由 SyncHitMarker 挪）。
     /// 原来的「我方 / 敌方」两行行标随两条轨道一起删了 —— 现在只有一条带子，颜色就是阵营。
     /// </summary>
+    private readonly Image[] plan = new Image[SlotCount];
+    private readonly TextMeshProUGUI[] numbers = new TextMeshProUGUI[SlotCount];
+    private int hovered = -1;
+    private TextMeshProUGUI planText;
+
+    private void OnDestroy()
+    {
+        // 切换场景时一并释放命中提示循环、飘字和还没收完的手牌动画。
+        DOTween.Kill(this);
+        foreach (var child in GetComponentsInChildren<RectTransform>(true))
+            DOTween.Kill(child);
+        foreach (var graphic in GetComponentsInChildren<Graphic>(true))
+            DOTween.Kill(graphic);
+    }
+
+    private void BuildPlan()
+    {
+        for (int i = 0; i < SlotCount; i++)
+        {
+            GameObject go = new GameObject("Plan" + i, typeof(RectTransform), typeof(Image));
+            var strip = go.GetComponent<Image>();
+            RectTransform rt = strip.rectTransform;
+            rt.SetParent(band, false);
+            rt.sizeDelta = new Vector2(SlotW * BandTaper - 7f, 6f);
+            rt.anchoredPosition = new Vector2(bandMesh.XAt(i + .5f, .9f), SlotH * .4f);
+            strip.raycastTarget = false;
+            strip.color = Color.clear;
+            plan[i] = strip;
+        }
+        planText = MakeText("PlanHint", root, "", 19, Mint, TextAlignmentOptions.Right,
+            new Vector2(448f, BandY + SlotH / 2f + 14f), new Vector2(456f, 24f));
+        planText.enableWordWrapping = false;
+    }
+
+    private void SyncPlan(CombatSim sim, int hit, bool armor)
+    {
+        CardDef def = hovered >= 0 && hovered < sim.Hand.Count && !sim.IsOver ? sim.Hand[hovered] : null;
+        int first = def == null ? -1 : sim.NextSlot() - sim.Tick;
+        int last = def == null ? -1 : first + sim.EffectiveDuration(def) - 1;
+        Color tint = def == null ? Mint : CardPalette.Of(def.Kind);
+        for (int i = 0; i < SlotCount; i++)
+        {
+            bool covered = i >= first && i <= last;
+            plan[i].color = covered ? tint : Color.clear;
+            numbers[i].color = i == hit ? new Color32(255,195,135,255) :
+                covered ? Color.white : new Color(.8f,.93f,.90f,.64f);
+        }
+        if (def == null) { planText.text = ""; return; }
+        string message = def.Name + "    /    第 " + (first + 1) + (first == last ? "" : " - " + (last + 1)) + " 格";
+        bool defense = def.Kind == CardKind.Guard || def.Kind == CardKind.Stagger;
+        if (defense && hit >= 0)
+        {
+            if (hit < first || hit > last) { message += "    错过命中格"; tint = new Color32(255,162,100,255); }
+            else if (def.Kind == CardKind.Stagger && armor) { message += "    霸体，无法打断"; tint = new Color32(255,162,100,255); }
+            else message += def.Kind == CardKind.Guard ? "    可格挡" : "    可打断";
+        }
+        planText.color = tint;
+        planText.text = message;
+    }
+
     private void BuildBandLabels()
     {
         // 顶边比底边窄，字要贴着顶边的左端，不能拿底边那套坐标。
         float nowX = bandMesh != null ? bandMesh.XAt(0f, 1f) - 6f : -SlotCount * SlotW * 0.5f + 4f;
-        TextMeshProUGUI now = MakeText("LabelNow", root, "现在", 12,
+        TextMeshProUGUI now = MakeText("LabelNow", root, "现在", 16,
             new Color(0.72f, 0.90f, 0.86f, 0.88f), TextAlignmentOptions.Left,
             new Vector2(nowX, BandY + SlotH * 0.5f + 11f), new Vector2(80f, 14f));
         now.rectTransform.pivot = new Vector2(0f, 0.5f);
 
         float caretY = BandY - SlotH * 0.5f - 12f;
-        float labelY = BandY - SlotH * 0.5f - 34f;
+        float labelY = BandY - SlotH * 0.5f - 37f;
 
         // 命中标注：先一层红晕当底，再一枚大一点的三角，最后一行字。三角带呼吸，红晕跟着明暗。
         // 不画在带子里，是因为 88 高的带子被占位方块填满，框/斜线都会压到方块里的字。
@@ -413,7 +476,7 @@ public class CombatView : MonoBehaviour
         hcrt.anchorMin = new Vector2(0.5f, 0.5f);
         hcrt.anchorMax = new Vector2(0.5f, 0.5f);
         hcrt.pivot = new Vector2(0.5f, 0.5f);
-        hcrt.sizeDelta = new Vector2(56f, 32f);
+        hcrt.sizeDelta = new Vector2(33f, 18f);
         hcrt.anchoredPosition = new Vector2(0f, caretY);
         Image hci = hcGo.GetComponent<Image>();
         hci.sprite = CaretSprite();
@@ -434,7 +497,7 @@ public class CombatView : MonoBehaviour
         plrt.anchorMin = new Vector2(0.5f, 0.5f);
         plrt.anchorMax = new Vector2(0.5f, 0.5f);
         plrt.pivot = new Vector2(0.5f, 0.5f);
-        plrt.sizeDelta = new Vector2(168f, 22f);
+        plrt.sizeDelta = new Vector2(254f, 26f);
         plrt.anchoredPosition = new Vector2(0f, labelY);
         Image pli = plateGo.GetComponent<Image>();
         UiSkin.Frame(pli, new Color(0.020f, 0.030f, 0.040f, 0.62f),
@@ -443,8 +506,8 @@ public class CombatView : MonoBehaviour
         hitLabelPlate = pli;
         plateGo.SetActive(false);
 
-        hitLabel = MakeText("HitLabel", root, "", 13, new Color(1f, 0.82f, 0.80f, 0.98f),
-            TextAlignmentOptions.Center, new Vector2(0f, labelY), new Vector2(168f, 20f));
+        hitLabel = MakeText("HitLabel", root, "", 17, new Color(1f, 0.82f, 0.80f, 0.98f),
+            TextAlignmentOptions.Center, new Vector2(0f, labelY), new Vector2(252f, 24f));
         hitLabel.text = "";
     }
 
@@ -676,7 +739,7 @@ public class CombatView : MonoBehaviour
         Image img = go.GetComponent<Image>();
         // alpha 0.90 是一整块纯黑死区（占屏高约 1/3，透不出地板）。降到 0.70，
         // 让湿地板的反光透上来一层，台面才像"罩在地板上的玻璃操作台"而不是把画面切掉一刀。
-        UiSkin.Frame(img, new Color(0.028f, 0.034f, 0.046f, 0.70f),
+        UiSkin.Frame(img, new Color(0.016f, 0.048f, 0.064f, 0.89f),
             new Color(0.72f, 0.90f, 0.86f, 0.16f), 1, 20);
         img.raycastTarget = false;
 
@@ -942,7 +1005,7 @@ public class CombatView : MonoBehaviour
         string[] order = {
             "Vignette", "TankPlayer", "TankEnemy", "GlowPlayer", "GlowEnemy",
             "ShadowPlayer", "ShadowEnemy", "PlayerActor", "EnemyActor", "Console",
-            "Band", "HitHalo", "HitCaret", "HitPlate", "HitLabel", "HandRow", "SpeedBar", "LabelNow", "Dial"
+            "Band", "HitHalo", "HitCaret", "HitPlate", "HitLabel", "HandRow", "SpeedBar", "LabelNow", "PlanHint", "Dial"
         };
         int idx = 0;
         for (int i = 0; i < order.Length; i++)
@@ -1054,7 +1117,7 @@ public class CombatView : MonoBehaviour
         if (sprite != null && sprite.rect.height > 0f) aspect = sprite.rect.width / sprite.rect.height;
         float h = maxH;
         float w = h * aspect;
-        if (w > maxH * 1.15f) { w = maxH * 1.15f; h = w / aspect; }
+        if (w > maxH * 1.34f) { w = maxH * 1.34f; h = w / aspect; }
         rt.sizeDelta = new Vector2(w, h);
 
         // 待机动画只认烘焙帧表（2048x1536 = 4 列 x 3 行 x 512 格 = 12 帧）。
@@ -1132,7 +1195,7 @@ public class CombatView : MonoBehaviour
     {
         string sig = "";
         for (int i = 0; i < sim.Hand.Count; i++) sig += sim.Hand[i].Id + ",";
-        if (sig == handSignature && cards.Count == sim.Hand.Count)
+        if (sig == handSignature && cards.Count >= sim.Hand.Count)
         {
             RefreshAffordable(sim);
             return;
@@ -1144,6 +1207,7 @@ public class CombatView : MonoBehaviour
         {
             bool used = i < sim.Hand.Count;
             cards[i].rt.gameObject.SetActive(used);
+            if (cards[i].shadow != null) cards[i].shadow.gameObject.SetActive(used);
             if (!used) continue;
             ApplyCard(cards[i], sim.Hand[i]);
         }
@@ -1246,9 +1310,14 @@ public class CombatView : MonoBehaviour
         slot.kindTag.outlineColor = new Color32(6, 12, 16, 255);
 
         slot.name = MakeText("Name", rt, "", 21, Ink, TextAlignmentOptions.Center,
-            new Vector2(0f, -76f), new Vector2(CardW - 10f, 28f));
+            new Vector2(0f, -59f), new Vector2(CardW - 12f, 25f));
         slot.hint = MakeText("Hint", rt, "", 13, Dim, TextAlignmentOptions.Center,
-            new Vector2(0f, -100f), new Vector2(CardW - 8f, 40f));
+            new Vector2(0f, -87f), new Vector2(CardW - 17f, 34f));
+        slot.hint.enableAutoSizing = true;
+        slot.hint.fontSizeMin = 10f;
+        slot.hint.fontSizeMax = 15f;
+        slot.hint.enableWordWrapping = false;
+        slot.hint.color = new Color32(217,234,228,255);
 
         CombatCardHover hover = go.AddComponent<CombatCardHover>();
         hover.rt = rt;
@@ -1256,6 +1325,10 @@ public class CombatView : MonoBehaviour
         int captured = -1;
         slot.button.onClick.AddListener(() => { if (captured >= 0 && CardClicked != null) CardClicked(captured); });
         slot.capture = c => captured = c;
+        hover.onFocus = active => {
+            if (active) hovered = captured;
+            else if (hovered == captured) hovered = -1;
+        };
         return slot;
     }
 
@@ -1267,7 +1340,8 @@ public class CombatView : MonoBehaviour
         CardFlow.Bind(slot.bg, CardLibrary.BaseId(def.Id), face);
         slot.bg.color = Color.white;
         slot.name.text = def.Name;
-        slot.hint.text = HintFor(def);
+        slot.shownDuration = def.Duration;
+        slot.hint.text = HintFor(def, def.Duration);
         slot.cost.text = def.Cost.ToString();
 
         // 类型配色：色条 + 右上角标签 + 名字 + 费用圆，四处同一个色调，扫一眼就知道该不该留。
@@ -1292,24 +1366,29 @@ public class CombatView : MonoBehaviour
         if (slot.upgradeBadge != null) slot.upgradeBadge.SetActive(CardLibrary.IsUpgraded(def.Id));
     }
 
-    private static string HintFor(CardDef def)
+    private static string HintFor(CardDef def, int duration)
     {
-        string head = def.Duration + " 格 · ";
+        string head = duration + " 格 · ";
         string text;
         switch (def.Kind)
         {
-            case CardKind.Guard: text = head + "格挡 " + def.Block; break;
-            case CardKind.Stagger: text = head + "打断"; break;
-            case CardKind.Heal: text = head + "回复 " + def.Heal; break;
+            case CardKind.Guard:
+                text = head + "格挡 " + def.Block;
+                if (def.GaugeGainMul > 1f)
+                    text += "\n回收挡下伤害的 " + Mathf.RoundToInt(def.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "%";
+                break;
+            case CardKind.Stagger: text = head + "打断" + "\n霸体免疫"; break;
+            case CardKind.Heal: text = head + "生命 +" + def.Heal; break;
             case CardKind.Draw:
-                text = head + "抽 " + def.Draw;
-                if (def.EnergyGain > 0) text += " · 回 " + def.EnergyGain + " 灵能";
+                text = head + "抽 " + def.Draw + " 张";
+                if (def.EnergyGain > 0) text += "\n灵能 +" + def.EnergyGain;
                 if (def.SelfDamage > 0) text += "\n自伤 " + def.SelfDamage;
                 return text;
             default:
                 text = def.HitsPerTick > 0
                     ? head + "每格伤害 " + def.Damage
                     : head + "伤害 " + def.Damage;
+                if (def.Heal > 0) text += "\n生命 +" + def.Heal;
                 if (def.SelfDamage > 0) text += "\n自伤 " + def.SelfDamage;
                 break;
         }
@@ -1317,7 +1396,7 @@ public class CombatView : MonoBehaviour
         // 回收牌要把"这张牌跟你攒的弹药是什么关系"写在卡面上，否则玩家不知道它是清算牌。
         if (def.GaugeDamagePercent > 0)
         {
-            text += "\n回收值 ×" + (def.GaugeDamagePercent / 100f).ToString("0.0")
+            text += "\n+回收 ×" + (def.GaugeDamagePercent / 100f).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)
                 + (def.ConsumeGauge ? " · 清空" : " · 保留");
         }
         return text;
@@ -1326,6 +1405,8 @@ public class CombatView : MonoBehaviour
     private void LayoutHand(int count, bool instant)
     {
         float total = count * CardW + Mathf.Max(0, count - 1) * CardGap;
+        float scale = Mathf.Min(HandScale, 1210f / Mathf.Max(1f, total));
+        handRow.localScale = new Vector3(scale,scale,1f);
         // 卡架跟着手牌宽度走：rail 要压在卡片前面，所以每次重排都提到 handRow 最上层。
         if (handRail != null)
         {
@@ -1467,7 +1548,19 @@ public class CombatView : MonoBehaviour
         for (int i = 0; i < cards.Count; i++)
         {
             if (!cards[i].rt.gameObject.activeSelf) continue;
-            bool ok = i < sim.Hand.Count && sim.Hand[i].Cost <= sim.Energy && !sim.IsOver;
+            bool ok = sim.CanPlay(i, out _);
+            if (!ok && hovered == i) hovered = -1;
+            if (i < sim.Hand.Count)
+            {
+                CardDef def = sim.Hand[i];
+                cards[i].cost.text = sim.EffectiveCost(def).ToString();
+                int duration = sim.EffectiveDuration(def);
+                if (cards[i].shownDuration != duration)
+                {
+                    cards[i].shownDuration = duration;
+                    cards[i].hint.text = HintFor(def, duration);
+                }
+            }
             // 0.58 压在一整块黑台面上几乎看不见（实机截图的"卸力"卡就快没了）。抬到 0.72：
             // 还是能一眼分出"出不了"，但不至于读成"这张牌不存在"。
             cards[i].group.alpha = ok ? 1f : 0.72f;
@@ -1501,6 +1594,7 @@ public class CombatView : MonoBehaviour
     private void SyncHitMarker(CombatSim sim)
     {
         int cell = -1;
+        Act incoming = null;
         if (sim != null && !sim.IsOver)
         {
             int best = int.MaxValue;
@@ -1510,7 +1604,7 @@ public class CombatView : MonoBehaviour
                 if (a.Owner != ActOwner.Enemy || a.Resolved || a.Cancelled) continue;
                 int offset = a.End - sim.Tick;
                 if (offset < 0) offset = 0;
-                if (offset < best) { best = offset; cell = offset; }
+                if (offset < best) { best = offset; cell = offset; incoming = a; }
             }
             if (cell < 0 || cell >= SlotCount) cell = -1;
         }
@@ -1522,7 +1616,8 @@ public class CombatView : MonoBehaviour
         if (hitHalo != null) hitHalo.gameObject.SetActive(show);
         if (hitGlow != null) hitGlow.gameObject.SetActive(show);
         if (hitLabelPlate != null) hitLabelPlate.gameObject.SetActive(show);
-        if (hitLabel != null) hitLabel.text = show ? ("命中 · 第 " + (cell + 1) + " 格") : "";
+        if (sim != null) SyncPlan(sim, cell, incoming != null && incoming.Armor);
+        if (hitLabel != null) hitLabel.text = show ? ("第 " + (cell + 1) + " 格命中   /   " + incoming.Damage + " 伤害" + (incoming.Armor ? " · 霸体" : "")) : "";
         if (!show) { hitCellShown = -1; return; }
         if (cell == hitCellShown) return;
         hitCellShown = cell;
@@ -1532,7 +1627,7 @@ public class CombatView : MonoBehaviour
             : -SlotCount * SlotW * 0.5f + cell * SlotW + SlotW * 0.5f;
         float glowX = bandMesh != null ? bandMesh.XAt(cell + 0.5f, 0.5f) : cx;
         float caretY = BandY - SlotH * 0.5f - 12f;
-        float labelY = BandY - SlotH * 0.5f - 34f;
+        float labelY = BandY - SlotH * 0.5f - 37f;
         if (hitGlow != null) hitGlow.rectTransform.anchoredPosition = new Vector2(glowX, 0f);
         if (hitHalo != null) hitHalo.rectTransform.anchoredPosition = new Vector2(cx, caretY);
         if (hitCaret != null) hitCaret.rectTransform.anchoredPosition = new Vector2(cx, caretY);
@@ -1577,8 +1672,7 @@ public class CombatView : MonoBehaviour
             {
                 // 数字压在这块牌「当前还留在带子上」的那一段的中心：牌被"现在"从左边吃掉时，
                 // 数字跟着可见段走，不会跑出带子外。
-                float centerT = (a.Start + a.End + 1) * 0.5f - sim.Tick;
-                centerT = Mathf.Clamp(centerT, visStart + 0.5f, visStart + visLen - 0.5f);
+                float centerT = (block.t0 + block.t1) * .5f;
                 PlaceValue(centerT, val, owner);
             }
         }
@@ -1714,7 +1808,7 @@ public class CombatView : MonoBehaviour
         Color c0 = new Color(0.80f, 1f, 0.96f, 0f);
         Color c1 = new Color(0.80f, 1f, 0.96f, 0.92f);
         si.color = c0;
-        Sequence sq = DOTween.Sequence().SetUpdate(true);
+        Sequence sq = DOTween.Sequence().SetUpdate(true).SetTarget(this);
         sq.AppendInterval(Mathf.Max(0f, delay));
         sq.AppendCallback(() => { si.color = c1; });
         sq.Append(srt.DOScale(1.24f, 0.20f).SetEase(Ease.OutQuad));
@@ -1786,15 +1880,14 @@ public class CombatView : MonoBehaviour
             rt.pivot = new Vector2(0.5f, 1f);
             // 2026-12-11 反馈"屏幕上方讲解的文字遮住角色立绘"：贴到画面最上沿、避开中间的 Stage 行，
             // 宽度收窄到 900，左右两侧的 HUD 面板与敌方意图框都不挡。
-            rt.sizeDelta = new Vector2(900f, 78f);
-            rt.anchoredPosition = new Vector2(0f, -64f);
+            rt.sizeDelta = new Vector2(1030f, 68f);
+            rt.anchoredPosition = new Vector2(0f, -29f);
             Image bgImg = go.GetComponent<Image>();
-            bgImg.sprite = CardMotes.SoftSprite();
-            bgImg.color = new Color(0.02f, 0.05f, 0.06f, 0.84f);
+            UiSkin.Frame(bgImg,new Color(.015f,.046f,.06f,.94f),new Color(.44f,.83f,.77f,.68f),1,12);
             bgImg.raycastTarget = false;
             tutorialGuide = MakeText("TutorialGuideText", rt, text, 21,
                 new Color(0.78f, 0.98f, 0.92f, 1f), TextAlignmentOptions.Center,
-                Vector2.zero, new Vector2(880f, 68f));
+                Vector2.zero, new Vector2(1000f, 64f));
             rt.SetAsLastSibling();
             return;
         }
@@ -1842,7 +1935,7 @@ public class CombatView : MonoBehaviour
 
         Image img = image;
         img.color = color;
-        DOTween.To(() => img.color, c => img.color = c, Color.white, 0.20f).SetUpdate(true);
+        DOTween.To(() => img.color, c => img.color = c, Color.white, 0.20f).SetUpdate(true).SetTarget(this);
     }
 
     /// <summary>临时自检（2026-12-08）：差分静默失效时没人看得见 Log，
@@ -1964,7 +2057,7 @@ public class CombatView : MonoBehaviour
         // 上飘：先弹 34px（跟着爆闪），再慢慢漂 82px
         Vector2 start = baseLocal;
         rt.DOAnchorPos(start + new Vector2(0f, 34f), 0.16f).SetEase(Ease.OutQuad)
-          .OnComplete(() => rt.DOAnchorPos(start + new Vector2(0f, 116f), 0.86f).SetEase(Ease.OutQuad));
+          .OnComplete(() => rt.DOAnchorPos(start + new Vector2(0f, 116f), 0.77f).SetEase(Ease.OutQuad));
 
         // 前 0.64 秒亮着，之后 0.32 秒淡出
         text.DOFade(0f, 0.32f).SetDelay(0.64f).SetEase(Ease.InQuad).OnComplete(() =>
@@ -1990,6 +2083,8 @@ public class CombatCardHover : MonoBehaviour, UnityEngine.EventSystems.IPointerE
 {
     public RectTransform rt;
     private Button button;
+    public Action<bool> onFocus;
+    private void OnDisable() { onFocus?.Invoke(false); }
     private Tween tween;
 
     private void Awake()
@@ -2003,7 +2098,8 @@ public class CombatCardHover : MonoBehaviour, UnityEngine.EventSystems.IPointerE
         if (rt == null) rt = transform as RectTransform;
         if (rt == null) return;
         if (tween != null) tween.Kill();
-        tween = rt.DOScale(1.07f, 0.12f).SetEase(Ease.OutQuad).SetUpdate(true);
+        onFocus?.Invoke(true);
+        tween = rt.DOScale(1.125f, 0.12f).SetEase(Ease.OutQuad).SetUpdate(true);
     }
 
     public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)
@@ -2011,6 +2107,7 @@ public class CombatCardHover : MonoBehaviour, UnityEngine.EventSystems.IPointerE
         if (rt == null) rt = transform as RectTransform;
         if (rt == null) return;
         if (tween != null) tween.Kill();
+        onFocus?.Invoke(false);
         tween = rt.DOScale(1f, 0.14f).SetEase(Ease.OutQuad).SetUpdate(true);
     }
 }

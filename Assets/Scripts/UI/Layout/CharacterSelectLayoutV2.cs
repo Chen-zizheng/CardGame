@@ -16,7 +16,7 @@ public static class CharacterSelectLayoutV2
     // token：与样张 render_select.py 逐像素对应
     private static readonly Color Hi    = new Color(0.8745f, 0.9725f, 0.9451f, 1f); // #DFF8F1
     private static readonly Color Ac    = new Color(0.5765f, 0.9176f, 0.8588f, 1f); // #93EADB
-    private static readonly Color Ink   = new Color(0.0902f, 0.0667f, 0.1490f, 1f); // #171126
+    private static readonly Color Ink   = new Color(0.018f, 0.054f, 0.073f, 1f); // #171126
     private static Color T(float a) { return new Color(Hi.r, Hi.g, Hi.b, a); }
     private static readonly Color Clear = new Color(0f, 0f, 0f, 0f);
 
@@ -26,11 +26,11 @@ public static class CharacterSelectLayoutV2
     // 回滚：把 FullBleed 改回 false 即可恢复 430 高的窗口版式。
     private const bool FullBleed = true;
     private const float ArtH = FullBleed ? CardH : 430f;
-    private const float X1 = 120f;
-    private const float X2 = 660f;
-    private const float CY = -252f;
+    private const float X1 = 736f;
+    private const float X2 = 1280f;
+    private const float CY = -156f;
     // 全出血海报卡底部渐隐高度：只覆盖名字/被动/bio/初始本能这一段，人物上半身保持原亮度
-    private const float FadeH = 200f;
+    private const float FadeH = 270f;
 
     public static void Apply(CharacterData warrior, CharacterData ranger)
     {
@@ -43,14 +43,14 @@ public static class CharacterSelectLayoutV2
             if (t != null)
             {
                 t.text = "选择处置员";
-                t.fontSize = 80f; t.fontStyle = FontStyles.Bold;
+                t.fontSize = 69f; t.fontStyle = FontStyles.Bold;
                 t.enableAutoSizing = false;
                 t.alignment = TextAlignmentOptions.TopLeft;
                 t.color = T(1f);
                 t.characterSpacing = 6.25f;   // 样张 track5 / 80f * 100，实机校准项
                 t.raycastTarget = false;
             }
-            Place(title.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(X1, -116f), new Vector2(700f, 110f));
+            Place(title.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(118f, -269f), new Vector2(700f, 110f));
             // 标题柔光：复用工程径向软贴图（样张 blur30 的近似）
             Transform g = title.transform.parent != null ? title.transform.parent.Find("SelectTitleGlowV2") : null;
             GameObject ggo;
@@ -84,6 +84,22 @@ public static class CharacterSelectLayoutV2
         // 与 v1 同：场景容器带 HorizontalLayoutGroup 会改写卡坐标，必须搬进满屏无 LayoutGroup 的根
         RectTransform root = EnsureSelectRoot();
         if (root == null) { Debug.LogWarning("[选人v2] 没找到 Canvas，卡会留在场景原容器里"); return; }
+        var backdrop = new GameObject("RosterBackdrop", typeof(RectTransform),typeof(Image)).GetComponent<Image>();
+        backdrop.rectTransform.SetParent(root,false);
+        backdrop.rectTransform.anchorMin = Vector2.zero;
+        backdrop.rectTransform.anchorMax = Vector2.one;
+        backdrop.rectTransform.offsetMin = backdrop.rectTransform.offsetMax = Vector2.zero;
+        backdrop.sprite = UiSkin.LoadSprite("Art/select_bg");
+        backdrop.color = new Color(.21f,.31f,.34f,1f);
+        backdrop.raycastTarget = false;
+        backdrop.transform.SetAsFirstSibling();
+        ShiftRain.Attach(backdrop.rectTransform,50);
+        if (title != null) title.transform.SetParent(root,false);
+        RosterLine(root,"RosterIndex","CT-09    /    夜班交接",199f,22f,Ac);
+        RosterLine(root,"RosterCall","十层来了一张请假条。\n谁去接这个班？",412f,30f,T(.98f));
+        RosterLine(root,"RosterA","清道夫    /    格挡回收，攒够再反击。",610f,23f,new Color32(255,209,144,255));
+        RosterLine(root,"RosterB","解剖师    /    连打短牌，抢在对方前面。",676f,23f,Ac);
+        RosterLine(root,"RosterTip","点击右侧肖像出发",862f,20f,T(.75f));
         Reparent(root, "WarriorButton");
         Reparent(root, "RangerButton");
         Transform staleHint = root.Find("SelectHint");
@@ -101,6 +117,13 @@ public static class CharacterSelectLayoutV2
 
         EnsureCardAura(root, "WarriorButton", new Color(Ac.r, Ac.g, Ac.b, 0.17f));
         EnsureCardAura(root, "RangerButton", new Color(0.76f, 0.86f, 0.55f, 0.14f));
+    }
+
+    private static void RosterLine(Transform root,string id,string copy,float top,float size,Color color)
+    {
+        var line = EnsureText(root,id,copy,size,color,2f);
+        line.lineSpacing=18;
+        Place(line.rectTransform,new Vector2(0,1),new Vector2(0,1),new Vector2(120,-top),new Vector2(593,130));
     }
 
     private static void StyleCard(string name, CharacterData data, float x)
@@ -148,14 +171,14 @@ public static class CharacterSelectLayoutV2
             if (n == "DescText")
             {
                 text.text = data != null ? (data.passiveDesc ?? "") : "";
-                text.fontSize = 13f; text.enableAutoSizing = false;
+                text.fontSize = 17f; text.enableAutoSizing = false;
                 text.enableWordWrapping = true;
                 text.lineSpacing = 7f;   // 目标 lh20，实机校准项
                 text.alignment = TextAlignmentOptions.TopLeft;
                 text.color = T(0.85f);
                 text.fontStyle = FontStyles.Normal;
                 text.characterSpacing = 0f;
-                Place(text.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -560f), new Vector2(440f, 60f));
+                Place(text.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -565f), new Vector2(440f, 60f));
             }
             else if (n == "PickHint")
             {
@@ -181,13 +204,13 @@ public static class CharacterSelectLayoutV2
 
         TextMeshProUGUI label = EnsureText(go.transform, "PassiveLabel",
             "被动 · " + (data != null && !string.IsNullOrEmpty(data.passiveName) ? data.passiveName : "无"),
-            12f, T(0.52f), 8.33f);
+            15f, Ac, 4f);
         Place(label.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -538f), new Vector2(440f, 18f));
 
-        TextMeshProUGUI bio = EnsureText(go.transform, "BioText", CharacterCopy.Bio(data), 13f, T(0.72f), 0f);
+        TextMeshProUGUI bio = EnsureText(go.transform, "BioText", CharacterCopy.Bio(data), 17f, T(0.95f), 0f);
         bio.enableWordWrapping = true;
         bio.lineSpacing = 9f;   // 目标 lh22，实机校准项
-        Place(bio.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -470f), new Vector2(440f, 66f));
+        Place(bio.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -452f), new Vector2(440f, 66f));
 
         BuildInstinct(go.transform, data);
         BuildHoverAndFocus(go, btn);
@@ -291,9 +314,9 @@ public static class CharacterSelectLayoutV2
             cobj.transform.SetParent(card, false);
             copy = cobj.transform;
         }
-        Place(copy.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -352f), new Vector2(460f, 402f));
+        Place(copy.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(12f, -370f), new Vector2(476f, 390f));
         Image copyImg = copy.GetComponent<Image>();
-        UiSkin.Frame(copyImg, new Color(Ink.r, Ink.g, Ink.b, 0.62f), new Color(0.56f, 0.66f, 0.66f, 0.20f), 1, 14);
+        UiSkin.Frame(copyImg, new Color(Ink.r, Ink.g, Ink.b, 0.88f), new Color(0.56f, 0.66f, 0.66f, 0.20f), 1, 14);
         copyImg.raycastTarget = false;
         copy.SetSiblingIndex(frame.GetSiblingIndex() + 1);   // 在 ArtFrame 之上、文字之下
     }
@@ -373,12 +396,12 @@ public static class CharacterSelectLayoutV2
         icon.sprite = starter != null ? UiSkin.LoadSprite("Art/Talents/" + starter.Icon) : null;
         icon.color = icon.sprite != null ? Color.white : Clear;
 
-        TextMeshProUGUI kick = EnsureText(plate, "Kicker", "初始本能", 12f, T(0.52f), 8.33f);
+        TextMeshProUGUI kick = EnsureText(plate, "Kicker", "初始本能", 15f, Ac, 4f);
         Place(kick.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -14f), new Vector2(360f, 16f));
         TextMeshProUGUI iname = EnsureText(plate, "InstinctName", starter != null ? starter.Name : "无", 16f, T(1f), 0f);
         iname.fontStyle = FontStyles.Bold;
         Place(iname.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -32f), new Vector2(360f, 22f));
-        TextMeshProUGUI idesc = EnsureText(plate, "InstinctDesc", starter != null ? starter.Desc : "", 12f, T(0.52f), 0f);
+        TextMeshProUGUI idesc = EnsureText(plate, "InstinctDesc", starter != null ? starter.Desc : "", 15f, T(.92f), 0f);
         idesc.enableWordWrapping = false;
         idesc.overflowMode = TextOverflowModes.Ellipsis;
         Place(idesc.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -56f), new Vector2(364f, 16f));

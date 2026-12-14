@@ -91,7 +91,7 @@ public class MarketPanel : MonoBehaviour
                 new Vector2(0f, y - 36f), new Vector2(112f, 30f), 15f);
             buy.onClick.AddListener(delegate { Trade(id, 1, false); });
 
-            Button close = UiSkin.CreateButton(root, "Close_" + id, "全平", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            Button close = UiSkin.CreateButton(root, "Close_" + id, "全部平仓", new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(126f, y - 36f), new Vector2(112f, 30f), 15f);
             close.onClick.AddListener(delegate { CloseAll(id); });
         }
@@ -117,21 +117,21 @@ public class MarketPanel : MonoBehaviour
 
     private void CloseAll(string id)
     {
-        if (!MarketSystem.TryClose(id)) SetHint("没有持仓，或者钱不够买回空头");
+        if (!MarketSystem.TryClose(id)) SetHint("没有持仓，或补给点不足以买回空单");
         else SetHint(DefaultHint);
         Refresh();
     }
 
-    private const string DefaultHint = "杀对应怪 = 砸它盘口 · 卖超持仓 = 赌跌（下一层开市必须买回）";
+    private const string DefaultHint = "击败对应族群，价格下跌。超出持仓卖出即为卖空。\n空单下层开市自动买回，补给点不足时扣至 0。";
 
     private string ExplainBuy(string id)
     {
         MarketAsset a = MarketSystem.Find(id);
         GameManager gm = GameManager.Instance;
         if (a == null || gm == null) return "市场未开市";
-        if (a.units >= MarketSystem.MaxLongUnits) return "已经满 " + MarketSystem.MaxLongUnits + " 手了";
-        if (gm.currentGold < a.price) return "补给点不够（要 " + a.price + "）";
-        return "买不了";
+        if (a.units >= MarketSystem.MaxLongUnits) return "已达持仓上限 " + MarketSystem.MaxLongUnits + " 手";
+        if (gm.currentGold < a.price) return "买入 1 手需要 " + a.price + " 补给点";
+        return "暂时无法买入";
     }
 
     private string ExplainSell(string id, int units)
@@ -139,8 +139,8 @@ public class MarketPanel : MonoBehaviour
         MarketAsset a = MarketSystem.Find(id);
         if (a == null) return "市场未开市";
         if (a.units - units < -MarketSystem.MaxShortUnits)
-            return "最多只卖空 " + MarketSystem.MaxShortUnits + " 手";
-        return "卖不了";
+            return "最多可卖空 " + MarketSystem.MaxShortUnits + " 手";
+        return "暂时无法卖出";
     }
 
     private void SetHint(string text)
@@ -166,7 +166,7 @@ public class MarketPanel : MonoBehaviour
         if (announceText != null)
         {
             MarketAnnounce an = MarketSystem.Announce;
-            announceText.text = (an != null && !string.IsNullOrEmpty(an.text)) ? ("公告：" + an.text) : "公告：本层没有消息，行情平淡";
+            announceText.text = (an != null && !string.IsNullOrEmpty(an.text)) ? ("公告：" + an.text) : "本层暂无公告";
             announceText.color = (an != null && an.deltaPct < 0)
                 ? new Color(0.92f, 0.66f, 0.62f, 1f)
                 : new Color(0.86f, 0.82f, 0.62f, 1f);

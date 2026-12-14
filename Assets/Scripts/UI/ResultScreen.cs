@@ -87,13 +87,13 @@ public static class ResultScreen
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 286f), new Vector2(900f, 28f),
             15f, new Color(Dim.r, Dim.g, Dim.b, 0.70f)).characterSpacing = 12f;
 
-        TextMeshProUGUI title = UiSkin.CreateText(root.transform, "Title", won ? "清场完成" : "被同化",
+        TextMeshProUGUI title = UiSkin.CreateText(root.transform, "Title", won ? "清场完成" : "已被同化",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 192f), new Vector2(1000f, 120f),
             82f, Ink);
         title.characterSpacing = 22f;
 
         UiSkin.CreateText(root.transform, "Subtitle",
-            won ? (total + " 层走到底，处置记录已封存") : ("你在第 " + depth + " 层失去了信号"),
+            won ? "十分钟到了。你把表拨回去五分钟。天台上，还有一半没轮到淋雨。" : ("第 " + depth + " 层失联。次日，处置科收到你签的请假条。"),
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 128f), new Vector2(1000f, 34f),
             21f, new Color(Dim.r, Dim.g, Dim.b, 0.92f));
 
@@ -149,7 +149,7 @@ public static class ResultScreen
         }
         else
         {
-            Button retry = UiSkin.CreateButton(root.transform, "RetryButton", "再次派遣",
+            Button retry = UiSkin.CreateButton(root.transform, "RetryButton", "重新派遣",
                 new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(-172f, -262f), new Vector2(320f, 68f), 24f);
             StylePrimary(retry);
             retry.onClick.AddListener(RetryStage);

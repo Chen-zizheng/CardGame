@@ -33,7 +33,7 @@ public class RewardController : MonoBehaviour
         ScreenLayout.PlaceCards(cardGridParent, spawnedCards.Count, 0f);
         for (int i = 0; i < spawnedCards.Count; i++)
         {
-            ScreenLayout.AddCaption(spawnedCards[i], "取走", UiSkin.Mint);
+            ScreenLayout.AddCaption(spawnedCards[i], "加入牌组", UiSkin.Mint);
         }
     }
 

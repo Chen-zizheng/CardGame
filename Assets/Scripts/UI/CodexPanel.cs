@@ -76,7 +76,7 @@ public class CodexPanel : MonoBehaviour
         UiSkin.Frame(panelObj.GetComponent<Image>(),
             new Color(0.040f, 0.045f, 0.068f, 0.99f), new Color(0.72f, 0.90f, 0.86f, 0.28f), 2, 18);
 
-        UiSkin.CreateText(panel, "Kicker", "CODEX · 深渊培育所记录", new Vector2(0f, 1f), new Vector2(0f, 1f),
+        UiSkin.CreateText(panel, "Kicker", "处置科 · 外勤手册", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(52f, -40f), new Vector2(700f, 24f), 15f, new Color(Mint.r, Mint.g, Mint.b, 0.75f),
             TextAlignmentOptions.MidlineLeft);
 
@@ -117,7 +117,7 @@ public class CodexPanel : MonoBehaviour
         _content.sizeDelta = new Vector2(PanelW - 96f, 560f);
         _content.anchoredPosition = new Vector2(0f, -104f);
 
-        UiSkin.CreateText(panel, "Foot", "战斗结束回复已损失生命的 30%（两角色相同）· 挡下伤害的 50% 存入回收值",
+        UiSkin.CreateText(panel, "Foot", "战斗胜利后回复已损失生命的 30%　·　默认将挡下伤害的 50% 转为回收值",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(1200f, 24f), 14f,
             new Color(Dim.r, Dim.g, Dim.b, 0.55f));
 
@@ -236,7 +236,7 @@ public class CodexPanel : MonoBehaviour
                 new Color(kind.r, kind.g, kind.b, 0.95f));
 
             // 格子里塞不下第二套数值，改成悬停看：强化后这张牌具体变成什么。
-            IconTip.Attach(cell, def.Name, "强化后：\n" + UpgradeDelta(def));
+            IconTip.Attach(cell, def.Name, def.Desc + "\n强化后\n" + UpgradeDelta(def));
         }
     }
 
@@ -266,11 +266,11 @@ public class CodexPanel : MonoBehaviour
         if (up == null || up == def) return "这张牌没有强化版";
 
         string s = "";
-        if (up.Damage != def.Damage) s += "伤害 " + def.Damage + " → " + up.Damage + "\n";
+        if (up.Damage != def.Damage) s += (def.HitsPerTick > 0 ? "每格伤害 " : "伤害 ") + def.Damage + " → " + up.Damage + "\n";
         if (up.Block != def.Block) s += "格挡 " + def.Block + " → " + up.Block + "\n";
         if (up.Heal != def.Heal) s += "回复 " + def.Heal + " → " + up.Heal + "\n";
         if (up.Draw != def.Draw) s += "抽牌 " + def.Draw + " → " + up.Draw + "\n";
-        if (up.Cost != def.Cost) s += "灵能 " + def.Cost + " → " + up.Cost + "\n";
+        if (up.Cost != def.Cost) s += "灵能消耗 " + def.Cost + " → " + up.Cost + "\n";
         if (up.SelfDamage != def.SelfDamage) s += "失去生命 " + def.SelfDamage + " → " + up.SelfDamage + "\n";
         if (up.GaugeDamagePercent != def.GaugeDamagePercent)
             s += "回收倍率 " + (def.GaugeDamagePercent / 100f).ToString("0.##") + " → "
@@ -282,7 +282,7 @@ public class CodexPanel : MonoBehaviour
     private static string MetaOf(CardDef def)
     {
         string s = "灵能 " + def.Cost + " · 占 " + Mathf.Max(1, def.Duration) + " 格";
-        if (def.HitsPerTick > 0) s += " · 每格伤害 " + def.Damage + "×" + def.HitsPerTick;
+        if (def.HitsPerTick > 0) s += " · 每格伤害 " + def.Damage;
         else if (def.Damage > 0) s += " · 伤害 " + def.Damage;
         if (def.Block > 0) s += " · 格挡 " + def.Block;
         if (def.Heal > 0) s += " · 回复 " + def.Heal;
@@ -406,13 +406,13 @@ public class CodexPanel : MonoBehaviour
 
             UiSkin.CreateText(cell.transform, "Name", def.Name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -134f), new Vector2(220f, 26f), 21f, Ink);
-            UiSkin.CreateText(cell.transform, "Desc", def.Desc, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
+            UiSkin.CreateText(cell.transform, "Desc", def.Desc + "\n\n" + def.Note, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -166f), new Vector2(200f, 120f), 13.5f, new Color(Dim.r, Dim.g, Dim.b, 0.9f),
                 TextAlignmentOptions.Top);
         }
 
         UiSkin.CreateText(_content, "Note",
-            "精英与首领必掉 · 普通格 20% 概率",
+            "击败精英或首领必得遗物，普通战斗有 20% 的概率掉落",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
             14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
@@ -436,7 +436,7 @@ public class CodexPanel : MonoBehaviour
         }
 
         UiSkin.CreateText(_content, "Note",
-            "开局自带一条 · 第 3 / 6 / 9 层各再长一条",
+            "开局自带一项本能，第 3、6、9 层各选一项",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
             14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
@@ -497,7 +497,7 @@ public class CodexPanel : MonoBehaviour
         }
 
         UiSkin.CreateText(_content, "Note",
-            "只在问号格出现 · 同一局不重复 · " + EventLibrary.All.Length + " 个全部读过后才会重复",
+            "走到问号格会触发事件。本局遇完全部 " + EventLibrary.All.Length + " 个事件前，不会遇到重复事件。",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -272f), new Vector2(1400f, 22f),
             13.5f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
