@@ -72,10 +72,10 @@ namespace CardCombat
         public const int LightBonus = 2;
         /// <summary>连击：多段牌每一段加多少伤害。</summary>
         public const int MultiBonus = 1;
-        /// <summary>余韵：一次抽牌换多少回收值。</summary>
-        public const int EchoGain = 2;
-        /// <summary>疾走：打出 1 格的牌攒多少回收值。</summary>
-        public const int SprintGain = 1;
+        /// <summary>余韵：抽牌后下一次攻击的首段加成。</summary>
+        public const int EchoBonus = 4;
+        /// <summary>疾走：连续两张短牌的回复量。</summary>
+        public const int SprintHeal = 2;
 
         /// <summary>第几层打完给一个本能位（第一条是开局自带的，不算在里）。</summary>
         private static readonly int[] SlotLayers = { 3, 6, 9 };
@@ -128,7 +128,7 @@ namespace CardCombat
             new TalentDef
             {
                 Id = Echo, Name = "余韵", Icon = "echo", Flag = FlagEcho, Owner = Dissector,
-                Desc = "一张牌的抽牌效果结算后，获得 " + EchoGain + " 点回收值。"
+                Desc = "用牌抽到新牌后，下次攻击首段伤害 +" + EchoBonus + "，不叠加。"
             },
             new TalentDef
             {
@@ -138,7 +138,7 @@ namespace CardCombat
             new TalentDef
             {
                 Id = Sprint, Name = "疾走", Icon = "sprint", Flag = FlagSprint, Owner = Dissector,
-                Desc = "打出占 1 格的牌时，获得 " + SprintGain + " 点回收值。"
+                Desc = "连续打出两张 1 格牌，回复 " + SprintHeal + " 点生命，随后重新计数。"
             }
         };
 

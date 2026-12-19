@@ -218,6 +218,17 @@ namespace CardCombat
         /// 抽一个这一局还没出现过的事件。全出现过了就允许重复
         /// （10 层最多撞见 3~4 个事件格，5 个事件够用，但别在最后两层全是空白）。
         /// </summary>
+        public static EventDef ForFloor(int floor, IRandom rng, IList<string> happened)
+        {
+            var ids = floor <= 3 ? new[] { Roster, Queue, Ledger, Voice, Scale, Lamp }
+                    : floor <= 6 ? new[] { Specimen, Hatch, Molt, Shelf, Scale, Lamp }
+                    : new[] { Table, Drain, Stash, Echo, Scale, Lamp };
+            var pool = new List<string>();
+            foreach (var id in ids)
+                if (happened == null || !happened.Contains(id)) pool.Add(id);
+            return pool.Count == 0 ? Roll(rng, happened) : Get(pool[rng.Next(pool.Count)]);
+        }
+
         public static EventDef Roll(IRandom rng, IList<string> happened)
         {
             if (rng == null) rng = new SeededRandom(1);

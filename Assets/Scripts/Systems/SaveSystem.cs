@@ -50,6 +50,9 @@ public class SaveFile
     // 局内资源与进度
     public int hp;
     public int gold;
+    public Spillway water;
+    public int style;
+    public int supplyFloor;
     public int stageIndex;
     public int enemyLevel;
     public int totalStage;
@@ -118,7 +121,10 @@ public static class SaveSystem
 
         f.hp = gm.currentPlayerHp;
         f.gold = gm.currentGold;
-        f.stageIndex = gm.currentStageIndex;
+        f.supplyFloor = gm.supplyFloor;
+        f.water=gm.water;
+        f.style=(int)gm.style;
+        f.stageIndex = MapManager.Instance == null ? gm.currentStageIndex : Mathf.Max(gm.currentStageIndex, MapManager.Instance.VisitedDepth);
         f.enemyLevel = gm.currentEnemyLevel;
         f.totalStage = gm.totalStageCount;
         f.stageCleared = gm.stageCleared != null ? (bool[])gm.stageCleared.Clone() : new bool[0];
@@ -158,11 +164,40 @@ public static class SaveSystem
             return false;
         }
 
+        return Write(f);
+    }
+
+    // A room is marked visited before its event or fight is resolved.
+    // Persist only the transaction against the last committed checkpoint.
+    public static bool SaveTrade(int cashBefore)
+    {
+        var gm=GameManager.Instance;
+        var map=MapManager.Instance;
+        var f=Read();
+        if(gm==null || map==null || f==null || f.seed!=map.mapSeed ||
+            f.market==null || f.market.layer!=MarketSystem.Layer || f.gold!=cashBefore)return false;
+        f.market=MarketSystem.Export();
+        f.gold=gm.currentGold;
+        f.savedAt=DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss");
+        return Write(f);
+    }
+
+    static bool Write(SaveFile f)
+    {
         try
         {
             string json = JsonUtility.ToJson(f, true);
-            if (File.Exists(FilePath)) File.Copy(FilePath, BackupPath, true);
-            File.WriteAllText(FilePath, json);
+            // 先验证临时文件，主档损坏时保留仍可用的备份。
+            string temp = FilePath + ".tmp";
+            File.WriteAllText(temp, json);
+            if (ReadOne(temp) == null) throw new IOException("存档校验失败");
+            if (!File.Exists(FilePath)) File.Move(temp, FilePath);
+            else
+            {
+                string backup = ReadOne(FilePath) != null ? BackupPath :
+                    FilePath + ".invalid-" + DateTime.UtcNow.Ticks;
+                File.Replace(temp, FilePath, backup);
+            }
             Debug.Log("[存档] 已写入 " + FilePath + "（" + f.savedAt + "，牌组 " + f.deck.Count + " 张，节点 " + (f.nodes != null ? f.nodes.Count : 0) + " 个）");
             return true;
         }
@@ -175,26 +210,43 @@ public static class SaveSystem
 
     // ---------------- 读 ----------------
 
-    public static SaveFile Read()
+    public static bool UsingBackup { get; private set; }
+
+    private static SaveFile ReadOne(string path)
     {
+        if (!File.Exists(path)) return null;
         try
         {
-            if (File.Exists(FilePath))
-            {
-                SaveFile f = JsonUtility.FromJson<SaveFile>(File.ReadAllText(FilePath));
-                if (f != null) return f;
-            }
-            if (File.Exists(BackupPath))
-            {
-                SaveFile f = JsonUtility.FromJson<SaveFile>(File.ReadAllText(BackupPath));
-                if (f != null) return f;
-            }
+            SaveFile f = JsonUtility.FromJson<SaveFile>(File.ReadAllText(path));
+            if (f == null || f.version != 2 || f.maxHp <= 0 || f.totalStage < 1 ||
+                f.nodes == null || f.nodes.Count == 0 || f.deck == null || f.deck.Count == 0)
+                return null;
+            var ids = new HashSet<int>();
+            foreach (SavedNode node in f.nodes)
+                if (node == null || node.layer < 0 || node.layer >= f.totalStage ||
+                    !ids.Add(node.id)) return null;
+            foreach (SavedNode node in f.nodes)
+                if (node.links != null)
+                    foreach (int link in node.links) if (!ids.Contains(link)) return null;
+            foreach (string id in f.deck)
+                if (string.IsNullOrEmpty(id) || CardLibrary.Get(id) == null) return null;
+            return f;
         }
         catch (Exception e)
         {
-            Debug.LogError("[存档] 读取失败：" + e.Message);
+            Debug.LogWarning("[存档] 无法读取 " + path + "：" + e.Message);
+            return null;
         }
-        return null;
+    }
+
+    public static SaveFile Read()
+    {
+        SaveFile file = ReadOne(FilePath);
+        UsingBackup = false;
+        if (file != null) return file;
+        file = ReadOne(BackupPath);
+        UsingBackup = file != null;
+        return file;
     }
 
     /// <summary>主菜单用：只读出来给"继续"按钮写一行进度，不改任何运行时状态。</summary>
@@ -231,13 +283,6 @@ public static class SaveSystem
         SaveFile f = Read();
         if (f == null) return false;
 
-        if (f.version < 2)
-        {
-            Debug.LogWarning("[存档] 这是 7 层时代的旧档（v" + f.version + "），层数结构已经变了，作废重开");
-            Delete();
-            return false;
-        }
-
         GameManager gm = GameManager.Instance;
         if (gm == null)
         {
@@ -259,6 +304,10 @@ public static class SaveSystem
         gm.playerMaxHp = Mathf.Max(1, f.maxHp);
         gm.currentPlayerHp = Mathf.Clamp(f.hp, 1, gm.playerMaxHp);
         gm.currentGold = f.gold;
+        gm.supplyFloor = f.supplyFloor;
+        gm.water=f.water??new Spillway();
+        gm.water.Validate();
+        gm.style=StyleDef.Validate((Discipline)f.style,gm.IsDissector);
         gm.currentStageIndex = Mathf.Max(1, f.stageIndex);
         gm.currentEnemyLevel = Mathf.Clamp(f.enemyLevel, 1, 3);
         gm.totalStageCount = Mathf.Max(1, f.totalStage);
@@ -324,7 +373,7 @@ public static class SaveSystem
         {
             for (int i = 0; i < f.eventsSeen.Count; i++)
             {
-                if (EventLibrary.Get(f.eventsSeen[i]) != null) gm.eventsSeen.Add(f.eventsSeen[i]);
+                if (Spillway.IsCareerEvent(f.eventsSeen[i]) || EventLibrary.Get(f.eventsSeen[i]) != null) gm.eventsSeen.Add(f.eventsSeen[i]);
             }
         }
 

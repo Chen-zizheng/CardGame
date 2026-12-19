@@ -394,22 +394,52 @@ public class ActorAnimator : MonoBehaviour
         return list.Count > 1 ? list.ToArray() : null;
     }
 
+    // Hit stop is local to this actor. A simultaneous strike keeps its attack pose.
+    float poseLeft, recoilT = 1f, recoil;
+    public void HoldPose(float duration)
+    {
+        if (seqOn && seqIndex == 0)
+        {
+            // A long rendering frame can cross the wind-up and contact together.
+            seqT = seqHold[0];
+            lungeT = lungeDur * .34f;
+        }
+        poseLeft = Mathf.Max(poseLeft,duration);
+    }
+
+    public void Contact(float pixels, float pause, bool heavy)
+    {
+        if (softFallback && !seqOn && !variantOn) PlayVariant("hit",heavy ? .26f : .19f);
+        FlashWhite(heavy ? .66f : .45f,heavy ? .16f : .13f);
+        if (!LivingLayer.Enabled) return;
+        recoil = pixels;
+        recoilT = 0;
+        HoldPose(pause);
+    }
+
     private void Update()
     {
         if (image == null || rt == null) return;
 
         float dt = Time.deltaTime;
+        if (dt <= 0f) return;
+        if (poseLeft > 0)
+        {
+            float used = Mathf.Min(dt,poseLeft);
+            poseLeft -= used;
+            dt -= used;
+        }
         float dtw = dt;
         if (freezeT < freezeDur)
         {
-            freezeT += Time.unscaledDeltaTime;
+            freezeT += dt;
             dtw = 0f;   // 顿住：翻页停在当前这一帧，受击挤压照常走
         }
 
         // ---- 0a. 三帧攻击 ----
         if (seqOn)
         {
-            seqT += Time.unscaledDeltaTime;
+            seqT += dt;
             if (seqT >= seqHold[seqIndex])
             {
                 seqT -= seqHold[seqIndex];
@@ -434,12 +464,12 @@ public class ActorAnimator : MonoBehaviour
         // ---- 0. 差分停留 ----
         if (variantOn)
         {
-            variantT += Time.unscaledDeltaTime;
+            variantT += dt;
             if (variantT >= variantHold) ResetIdle();
         }
 
         // ---- 1. 翻页 ----
-        if (frames != null && dtw > 0f && !variantOn)
+        if (frames != null && dtw > 0f && !variantOn && !seqOn)
         {
             clock += dtw * fps;
             int next = (int)clock % frames.Length;
@@ -510,13 +540,19 @@ public class ActorAnimator : MonoBehaviour
             shy += 23f + Mathf.Sin(phase) * 12f;
             shx += Mathf.Sin(phase * .5f) * 8f;
         }
+        if (recoilT < 1f)
+        {
+            recoilT = Mathf.Min(1f,recoilT+dt/.24f);
+            shx += recoil * (recoilT < .21f ? Mathf.SmoothStep(0,1,recoilT/.21f)
+                : Mathf.SmoothStep(1,0,(recoilT-.21f)/.79f));
+        }
         rt.anchoredPosition = basePos + new Vector2(shx + lx, keepFeet + shy);
 
         // ---- 3b. 残影淡出 ----
         for (int i = ghosts.Count - 1; i >= 0; i--)
         {
             Ghost g = ghosts[i];
-            g.t += Time.unscaledDeltaTime;
+            g.t += dt;
             float u = Mathf.Clamp01(g.t / g.dur);
             Color gc = g.img.color;
             gc.a = g.startA * (1f - u) * (1f - u);
@@ -534,7 +570,7 @@ public class ActorAnimator : MonoBehaviour
         {
             if (flashA > 0f)
             {
-                flashA = Mathf.Max(0f, flashA - Time.unscaledDeltaTime / flashDur);
+                flashA = Mathf.Max(0f, flashA - dt / flashDur);
                 Color c = flash.color;
                 c.a = flashA;
                 flash.color = c;
@@ -542,7 +578,7 @@ public class ActorAnimator : MonoBehaviour
         }
         if (cross != null && crossA > 0f)
         {
-            crossA = Mathf.Max(0f, crossA - Time.unscaledDeltaTime / crossDur);
+            crossA = Mathf.Max(0f, crossA - dt / crossDur);
             Color cc = cross.color;
             cc.a = crossA;
             cross.color = cc;

@@ -61,6 +61,8 @@ public partial class BattleSystem : MonoBehaviour
 
     // 职业标签（"清道夫 · 格挡回血"）。运行时自己建，不依赖场景里有没有这个物体。
     private TextMeshProUGUI classLabel;
+    private float styleFlash;
+    private string styleEvent;
 
     [Header("战斗对象引用")]
     [SerializeField] private Image playerImage;
@@ -87,6 +89,7 @@ public partial class BattleSystem : MonoBehaviour
     private EnemyData currentEnemyData;
     private float accumulator;
     private bool finished;
+    public bool CanTrade=>!Tutorial.Active && !finished && sim!=null && !sim.IsOver;
 
     // ---- 速度档位 ----
     // 三档按钮：1×（看得清）/ 2×（熟了以后快进）/ 停止（钟停住，慢慢数格子）。
@@ -99,6 +102,9 @@ public partial class BattleSystem : MonoBehaviour
     private int speedMode = SpeedModeNormal;
     private int speedIndex = 2;                       // 档位 2 = 1×（一格 1 秒）；档位 4 = 2×
     private bool clockStopped;
+    private int resumeMode, warnedAt = -1;
+    private bool safetyStop;
+    private const string SafetyPref = "Shift.StopBeforeLethal";
 
     private float TickStep()
     {
@@ -106,12 +112,50 @@ public partial class BattleSystem : MonoBehaviour
         return Mathf.Max(0.08f, tickSeconds / mult);
     }
 
-    /// <summary>右下角三个按钮点哪个就是哪个：0=1×，1=2×，2=停止。</summary>
+    private void ClockCommand(int command)
+    {
+        if (sim == null || sim.IsOver || finished || PauseMenu.IsOpen) return;
+        if (command == 4)
+        {
+            safetyStop = !safetyStop;
+            PlayerPrefs.SetInt(SafetyPref, safetyStop ? 1 : 0);
+            view.ShowSafety(safetyStop);
+            return;
+        }
+        if (command == 3)
+        {
+            if (Tutorial.Active && Tutorial.IsFrozenStep(Tutorial.Step)) return;
+            SetSpeedMode(SpeedModeStop);
+            AdvanceClock();
+            view.SyncTimeline(sim);
+            view.SetHand(sim, false);
+            UpdateHud();
+            return;
+        }
+        SetSpeedMode(command);
+    }
+
+    private void AdvanceClock()
+    {
+        sim.Step();
+        DrainEvents();
+        IncidentLog.EndStep(sim);
+        if (!sim.IsOver && !Tutorial.Active)
+        {
+            bool alert=sim.Acts.Exists(a=>a.Owner==ActOwner.Enemy && !a.Cancelled && !a.Resolved && a.End==sim.Tick+1);
+            BattleAudio.Instance.Signal(alert ? WatchCue.Alert : (sim.Tick%2==0 ? WatchCue.Tick : WatchCue.Tock),alert ? .40f : .13f);
+            if (alert) view.CueCreature(false);
+        }
+        if (Tutorial.Active) StepTutorial();
+    }
+
     private void SetSpeedMode(int mode)
     {
+        if (Tutorial.Active && Tutorial.Step == Tutorial.StepAttack) practiceReadTime = 0f;
         speedMode = Mathf.Clamp(mode, SpeedModeNormal, SpeedModeStop);
         clockStopped = speedMode == SpeedModeStop;
-        speedIndex = speedMode == SpeedModeFast ? 4 : 2;
+        if (!clockStopped) resumeMode = speedMode;
+        speedIndex = resumeMode == SpeedModeFast ? 4 : 2;
         accumulator = 0f;                             // 换档别把攒了半格的余量带过去
         if (view != null) view.SetSpeedState(speedMode);
     }
@@ -152,11 +196,15 @@ public partial class BattleSystem : MonoBehaviour
         BattleBackdrop.Ensure(transform);
 
         BuildSim();
+        IncidentLog.Begin(Tutorial.Active ? null : sim);
+        ObservationBook.Begin(!Tutorial.Active);
         LoadPortraits();
         BuildView();
         if (view != null)
         {
-            view.BuildSpeedBar(SetSpeedMode);
+            safetyStop = PlayerPrefs.GetInt(SafetyPref, 0) != 0;
+            view.BuildSpeedBar(ClockCommand);
+            view.ShowSafety(safetyStop);
             view.SetSpeedState(speedMode);
         }
         UpdateHud();
@@ -165,7 +213,7 @@ public partial class BattleSystem : MonoBehaviour
 
         BattleAudio audio = BattleAudio.Ensure();
         audio.BindBattle(this);
-        audio.PlayBgm("bgm_battle");
+        audio.PlayBgm(sim.Enemy.Id == EnemyLibrary.Lord ? "last_watch" : "bgm_battle");
 
         Debug.Log("【开战】" + sim.Enemy.Name + " " + sim.EnemyMaxHp + "HP · 牌库 " + sim.TotalCards
             + " 张 · 一格 " + tickSeconds + " 秒 · 节奏：" + sim.Config.EnergyEveryTicks + " 格回 1 灵能");
@@ -173,12 +221,12 @@ public partial class BattleSystem : MonoBehaviour
 
     private void Update()
     {
-        if (sim == null || finished) return;
+        if (sim == null || finished || PauseMenu.IsOpen) return;
 
         HandleKeyboard();
 
         // 玩家按了「停止」：钟就不走了。只刷界面，让人能一条一条数格子、想清楚再点。
-        if (clockStopped)
+        if (clockStopped && !sim.IsOver)
         {
             view.SyncTimeline(sim);
             view.SetHand(sim, false);
@@ -196,22 +244,38 @@ public partial class BattleSystem : MonoBehaviour
             return;
         }
 
+        // 自由练习先留一点读题时间。按停表或出牌都可以立即接手，不把读题时间累计成出牌时间。
+        if (Tutorial.Active && Tutorial.Step == Tutorial.StepAttack && sim.Tick == 12 &&
+            sim.StatCardsPlayed == 2 && practiceReadTime > 0f)
+        {
+            practiceReadTime -= Time.deltaTime;
+            view.SyncTimeline(sim);
+            view.SetHand(sim, false);
+            return;
+        }
         float step = TickStep();
         accumulator += Time.deltaTime;
         int guard = 0;
         while (accumulator >= step && !sim.IsOver && guard < 8)
         {
+            if (safetyStop && !Tutorial.Active && warnedAt != sim.Tick && sim.LethalNextTick())
+            {
+                warnedAt = sim.Tick;
+                SetSpeedMode(SpeedModeStop);
+                if (cardDescriptionText != null)
+                    cardDescriptionText.text = "<color=#FFAA8A>已停表 · 再过一格将失联</color>";
+                break;
+            }
             accumulator -= step;
-            sim.Step();
-            DrainEvents();
+            AdvanceClock();
             guard++;
+            if (Tutorial.Active && Tutorial.IsFrozenStep(Tutorial.Step)) { accumulator = 0f; break; }
         }
 
         view.SyncTimeline(sim);
         view.SetHand(sim, false);
         UpdateHud();
 
-        if (Tutorial.Active) StepTutorial();
 
         if (sim.IsOver && !finished)
         {
@@ -357,6 +421,10 @@ public partial class BattleSystem : MonoBehaviour
         cfg.Relics = RelicLibrary.MaskOf(gm.relics);
         cfg.Talents = TalentLibrary.MaskOf(gm.talents);
 
+        cfg.Style=StyleDef.Validate(gm.style,dissector);
+        cfg.FacilityFloor = gm.currentStageIndex;
+        if (enemyTier == 2) Facility.ApplyHazard(gm.currentStageIndex, cfg);
+        gm.water.SupportBattle(cfg);
         sim = new CombatSim(cfg, deck, template, new SeededRandom(seed));
         if (gm.currentPlayerHp > 0 && gm.currentPlayerHp < cfg.PlayerMaxHp)
         {
@@ -419,6 +487,7 @@ public partial class BattleSystem : MonoBehaviour
         // 显式把角色 key 传下去：差分前缀不能靠 sprite.name 反推（图换名/走 Texture2D 兜底时会挂不上）。
         view = CombatView.Create(canvasRoot, playerSprite, enemySprite, playerImage, enemyImage, stageInfoText, hudParent,
             PlayerArt.KeyOf(pc));
+        view.AttachVitalLabels(playerHpText,enemyHpText);
         view.CardClicked = TryPlayIndex;
         if (Tutorial.Active)
         {
@@ -474,15 +543,23 @@ public partial class BattleSystem : MonoBehaviour
 
         // 乙：左上那套只留职业/灵能/回收/遗物（血量数字搬去左边的生命维持罐上方）
         EnsureClassLabel();
-        Place(classLabel, new Vector2(0f, 1f), new Vector2(72f, -52f), new Vector2(560f, 28f),
-            TextAlignmentOptions.Left, 20, new Color(MintCol.r, MintCol.g, MintCol.b, 0.82f));
-        Place(energyText, new Vector2(0f, 1f), new Vector2(72f, -104f), new Vector2(420f, 32f), TextAlignmentOptions.Left, 20, MintCol);
+        Place(classLabel, new Vector2(0f, 1f), new Vector2(62f, -48f), new Vector2(259f, 30f),
+            TextAlignmentOptions.Left, 20, new Color32(255,215,146,255));
+        Place(energyText, new Vector2(0f, 1f), new Vector2(62f, -88f), new Vector2(259f, 30f), TextAlignmentOptions.Left, 18, MintCol);
         EnsureGaugeText();
-        Place(gaugeText, new Vector2(0f, 1f), new Vector2(72f, -136f), new Vector2(420f, 30f),
+        Place(gaugeText, new Vector2(0f, 1f), new Vector2(62f, -120f), new Vector2(260f, 41f),
             TextAlignmentOptions.Left, 18, new Color(0.80f, 0.95f, 0.90f, 0.92f));
+        foreach(var line in new[]{energyText,gaugeText,classLabel})
+        {
+            if (!line) continue;
+            line.fontSizeMax=line.fontSize;
+            line.fontSizeMin=13;
+            line.enableAutoSizing=true;
+            line.enableWordWrapping=line==gaugeText;
+        }
         EnsureRelicRow();
         RefreshRelicRow();
-        if (relicRow != null) relicRow.anchoredPosition = new Vector2(72f, -172f);
+        if (relicRow != null) relicRow.anchoredPosition = new Vector2(62f, -164f);
 
         // 血量数字：压在左右两支罐子上方。罐子贴屏幕边（CombatView.TankMargin=56，宽 96 → 罐心距边 104），
         // 文字也跟着用左右边缘锚点，窗口比例变了不会跑到屏幕外。
@@ -504,10 +581,10 @@ public partial class BattleSystem : MonoBehaviour
         // 挪到台面上沿那条 21 单位的空带里（原来放规则行、规则行已删），和左端「现在」同一水平线。
         // 2026-12-10 晚：两条轨道合成一条玻璃带（带子上沿 -224），说明行挪到台面上沿那条 24 宽的缝里，
         // 跟带子左上的「现在」同一水平线；带子下面留给「命中 · 第 N 格」。
-        Place(cardDescriptionText, new Vector2(0.5f, 0.5f), new Vector2(-210f, -172f), new Vector2(680f, 25f), TextAlignmentOptions.Center, 17, new Color(0.74f, 0.80f, 0.80f, 1f));
+        Place(cardDescriptionText, new Vector2(0.5f, 0.5f), new Vector2(-343f, -121f), new Vector2(456f, 25f), TextAlignmentOptions.Center, 17, new Color(0.74f, 0.80f, 0.80f, 1f));
         // 这行平时当常驻规则（原来台面上沿那行「挡住「命中」那格才算数」搬过来了），
         // 点牌/被拒时再换成对应的提示 —— 两条轨道之间这条空带只放得下一行，就一行两用。
-        if (cardDescriptionText != null) cardDescriptionText.text = "悬停预览占格，点击出牌。";
+        if (cardDescriptionText != null) cardDescriptionText.text = "空格停表 · 右方向键走一格 · 1-5 出牌";
 
         if (endTurnButton != null) endTurnButton.gameObject.SetActive(false);
     }
@@ -580,6 +657,9 @@ public partial class BattleSystem : MonoBehaviour
             Destroy(relicRow.GetChild(i).gameObject);
         }
 
+        int total = gm.relics.Count + (gm.talents == null ? 0 : gm.talents.Count);
+        float fit = Mathf.Min(1f, 265f/Mathf.Max(1f,total*48f-6f));
+        relicRow.localScale = new Vector3(fit,fit,1);
         for (int i = 0; i < gm.relics.Count; i++)
         {
             GameObject cell = new GameObject("Relic_" + gm.relics[i], typeof(RectTransform));
@@ -645,6 +725,10 @@ public partial class BattleSystem : MonoBehaviour
     private void HandleKeyboard()
     {
 #if ENABLE_LEGACY_INPUT_MANAGER
+        if (Input.GetKeyDown(KeyCode.Escape)) return;
+        if (Input.GetKeyDown(KeyCode.Space)) { ClockCommand(clockStopped ? resumeMode : SpeedModeStop); return; }
+        if (Input.GetKeyDown(KeyCode.RightArrow)) { ClockCommand(3); return; }
+        if (Input.GetKeyDown(KeyCode.Tab)) { ClockCommand(resumeMode == SpeedModeFast ? SpeedModeNormal : SpeedModeFast); return; }
         if (Input.GetKeyDown(KeyCode.Alpha1)) TryPlayIndex(0);
         if (Input.GetKeyDown(KeyCode.Alpha2)) TryPlayIndex(1);
         if (Input.GetKeyDown(KeyCode.Alpha3)) TryPlayIndex(2);
@@ -655,7 +739,7 @@ public partial class BattleSystem : MonoBehaviour
 
     private void TryPlayIndex(int index)
     {
-        if (sim == null || sim.IsOver) return;
+        if (sim == null || sim.IsOver || PauseMenu.IsOpen) return;
 
         // 教学关按步骤来：先让它打一拳（演示没挡住的代价），再放格挡，看它被挡住，最后反击。
         if (Tutorial.Active)
@@ -693,53 +777,49 @@ public partial class BattleSystem : MonoBehaviour
                 Reject("卸力已经排好，等撕咬被打断。");
                 return;
             }
-            else if (Tutorial.Step == Tutorial.StepAttack)
-            {
-                CardDef picked = index >= 0 && index < sim.Hand.Count ? sim.Hand[index] : null;
-                if (picked != null && picked.Id == CardLibrary.Guard)
-                {
-                    Reject("现在点「普通攻击」。");
-                    return;
-                }
-            }
+            // 最后一课放开全部手牌，允许先攻击、等一格、格挡或直接抢攻。
         }
 
         string reason;
         if (!sim.CanPlay(index, out reason)) { Reject(reason); return; }
 
         CardDef def = sim.Hand[index];
-        int playedDuration = sim.EffectiveDuration(def);
+        int playedDuration = sim.PlannedDuration(def);
         if (!sim.TryPlay(index, out reason)) { Reject(reason); return; }
+        view.Launch(index,def,sim);
+        IncidentLog.Played(def.Name);
+        DrainEvents();
 
         view.SetHand(sim, false);
         view.SyncTimeline(sim);
         UpdateHud();
 
-        if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_play");
+        if (def.Instant)
+        {
+            string key = CardLibrary.BaseId(def.Id);
+            if (key == CardLibrary.Freeze || key == CardLibrary.Steal) view.CueCreature(true);
+            BattleAudio.Instance.Signal(key == CardLibrary.Rewind ? WatchCue.Rewind :
+                key == CardLibrary.Freeze || key == CardLibrary.Steal ? WatchCue.Freeze :
+                key == CardLibrary.Afterimage ? WatchCue.Copy : WatchCue.Surge,.76f);
+        }
 
         CardData data = new CardData
         {
             cardName = def.Name,
             damage = def.Damage,
             cost = def.Cost,
-            cardType = (CardType)(int)def.Kind
+            cardType = DeckFactory.ToType(def.Kind), id = def.Id, kind = def.Kind
         };
         RaiseCardPlayed(data);
 
-        // 出牌反馈走立绘差分：动作是画出来的（attack / guard / skill），
-        // 不再用整图旋转 / 挤压假装发力 —— 那套在 2026-12-08 试玩里被否成"抖一下"。
-        // 差分图还没接上的角色/卡型什么都不做，画面保持待机。
-        switch (data.cardType)
-        {
-            case CardType.Attack: view.PlayPlayerVariant("attack", 0.36f); break;
-            case CardType.Shield: view.PlayPlayerVariant("guard", 0.40f); break;
-            default: view.PlayPlayerVariant("skill", 0.36f); break;
-        }
+        if (def.Instant) view.ShowTimeCast(def);
         // 教学期间这行小字已让位给顶部提示条，不再写"打出 X"，只留 6/6 步那句总提示
-        if (!Tutorial.Active && cardDescriptionText != null) cardDescriptionText.text = "打出 " + def.Name + "（占 " + playedDuration + " 格）";
+        if (!Tutorial.Active && cardDescriptionText != null) cardDescriptionText.text = def.Instant
+            ? def.Name + " · 已生效" : "打出 " + def.Name + "（占 " + playedDuration + " 格）";
 
         if (Tutorial.Active)
         {
+            if (clockStopped && Tutorial.IsFrozenStep(Tutorial.Step)) SetSpeedMode(SpeedModeNormal);
             if (Tutorial.Step == Tutorial.StepGuardGood)
             {
                 Tutorial.Step = Tutorial.StepWatchBlocked;
@@ -767,95 +847,31 @@ public partial class BattleSystem : MonoBehaviour
     private void DrainEvents()
     {
         List<CombatEvent> events = sim.DrainEvents();
-        bool enemyLunged = false;
-
-        // 同一边同一 tick 最多只出一条：掉血优先于回血，卸力成功优先于挨打。
-        string playerMain = null;
-        Color playerColor = Color.white;
-        int playerSize = 38;
-        bool playerBurst = false;
-        int playerPrio = -1;
-
-        string enemyMain = null;
-        Color enemyColor = Color.white;
-        int enemySize = 40;
-        bool enemyBurst = false;
-        int enemyPrio = -1;
-
-        for (int i = 0; i < events.Count; i++)
+        IncidentLog.Events(events);
+        if (events.Count == 0) return;
+        view.PresentTick(events);
+        foreach (var e in events)
         {
-            CombatEvent e = events[i];
+            ObservationBook.See(sim,e);
             switch (e.Kind)
             {
-                case CombatEventKind.EnemyHurt:
-                    view.FlashEnemy(new Color(1f, 0.72f, 0.72f), true);
-                    if (BattleAudio.Instance != null) BattleAudio.Instance.Play("hit");
-                    RaiseEnemyDamaged(e.Amount, sim.EnemyHp);
-                    if (enemyPrio < 20)
-                    {
-                        enemyPrio = 20;
-                        enemyMain = "-" + e.Amount;
-                        enemyColor = new Color(1f, 0.62f, 0.60f);
-                        enemySize = e.Amount >= 15 ? 48 : 40;
-                        enemyBurst = true;
-                    }
+                case CombatEventKind.EnemyHurt: RaiseEnemyDamaged(e.Amount,sim.EnemyHp); break;
+                case CombatEventKind.PlayerHurt: RaisePlayerDamaged(e.Amount,sim.PlayerHp); break;
+                case CombatEventKind.Style:
+                    styleEvent=e.Label;
+                    styleFlash=Time.time+1.6f;
+                    BattleAudio.Instance.Signal(WatchCue.Opening,.44f);
                     break;
-
-                case CombatEventKind.PlayerHurt:
-                    if (!enemyLunged) { view.PlayEnemyAttack(); enemyLunged = true; }  // 先看见它撞过来，再看到自己掉血
-                    view.FlashPlayer(new Color(1f, 0.55f, 0.55f), true);
-                    if (BattleAudio.Instance != null) BattleAudio.Instance.Play("hit_player");
-                    RaisePlayerDamaged(e.Amount, sim.PlayerHp);
-                    if (playerPrio < 30)
-                    {
-                        playerPrio = 30;
-                        playerMain = "-" + e.Amount;
-                        playerColor = new Color(1f, 0.50f, 0.46f);
-                        playerSize = e.Amount >= 15 ? 44 : 38;
-                        playerBurst = true;
-                    }
+                case CombatEventKind.Enraged: BattleAudio.Instance.Play("enemy_buff",.72f); break;
+                case CombatEventKind.Announced:
+                    if (e.Label.StartsWith("复现")) BattleAudio.Instance.Signal(WatchCue.Copy,.73f);
                     break;
-
-                case CombatEventKind.Interrupted:
-                    if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_shield");
-                    if (enemyPrio < 30)
-                    {
-                        enemyPrio = 30;
-                        enemyMain = "卸力成功";
-                        enemyColor = new Color(1f, 0.84f, 0.42f);
-                        enemySize = 44;
-                        enemyBurst = true;
-                    }
+                case CombatEventKind.Field:
+                    if (e.Owner == ActOwner.Enemy) BattleAudio.Instance.Signal(WatchCue.Opening,.58f);
                     break;
-
-                case CombatEventKind.Blocked:
-                    // 挡下来的那一下也要看见"它撞过来了"，但格挡数值不再跳字。
-                    if (!enemyLunged) { view.PlayEnemyAttack(); enemyLunged = true; }
-                    break;
-
-                case CombatEventKind.Healed:
-                    view.FlashPlayer(new Color(0.7f, 1f, 0.8f));
-                    if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_heal");
-                    if (playerPrio < 8)
-                    {
-                        playerPrio = 8;
-                        playerMain = "+" + e.Amount;
-                        playerColor = new Color(0.62f, 0.96f, 0.74f);
-                        playerSize = 32;
-                        playerBurst = false;
-                    }
-                    break;
-
-                case CombatEventKind.Drawn:
-                    if (BattleAudio.Instance != null) BattleAudio.Instance.Play("card_draw");
-                    break;
+                case CombatEventKind.Drawn: BattleAudio.Instance.Play("card_draw"); break;
             }
         }
-
-        if (playerMain != null)
-            view.ShowFloat(view.PlayerWorld, playerMain, playerColor, playerSize, null, Color.white, playerBurst);
-        if (enemyMain != null)
-            view.ShowFloat(view.EnemyWorld, enemyMain, enemyColor, enemySize, null, Color.white, enemyBurst);
     }
 
     private void UpdateHud()
@@ -867,26 +883,62 @@ public partial class BattleSystem : MonoBehaviour
             string who = gm != null && !string.IsNullOrEmpty(gm.ClassName) ? gm.ClassName : "处置员";
             string passive = gm != null && gm.currentCharacter != null ? gm.currentCharacter.passiveName : "";
             classLabel.text = string.IsNullOrEmpty(passive) ? who : who + " · " + passive;
+            if(sim.Style!=null)
+            {
+                if(!classLabel.raycastTarget)
+                {
+                    classLabel.raycastTarget=true;
+                    string detail=gm!=null && gm.currentCharacter!=null?gm.currentCharacter.passiveDesc:"";
+                    string link=sim.Linked?"  ·  "+RelicLibrary.Get(sim.Style.Relic).Name+"已联动":"";
+                    IconTip.Attach(classLabel.gameObject,who+"  /  "+passive,detail+"\n"+
+                        sim.Style.Name+"  ·  "+sim.Style.Effect(sim.Linked)+"  ·  每场最多 2 次"+link);
+                }
+                string name=sim.Style.Name+(sim.Linked?"＋":"");
+                classLabel.text=Time.time<styleFlash?styleEvent:who+" · "+name+"  "+sim.StyleUses+"/"+CombatSim.StyleLimit+
+                    (sim.Primed?"  就绪":"");
+                classLabel.color=sim.Primed || Time.time<styleFlash?MintCol:new Color32(255,215,146,255);
+            }
         }
 
         // 乙：血量数字改成罐子上方的「当前 / 上限」
         if (playerHpText != null) playerHpText.text = sim.PlayerHp + " / " + sim.PlayerMaxHp;
-        if (energyText != null) energyText.text = "灵能 " + sim.Energy + " / " + sim.EnergyCap;
+        if (energyText != null)
+        {
+            int interval=sim.Config.EnergyEveryTicks;
+            string regen=sim.RecoveryLock>0 ? "暂停回能  "+sim.RecoveryLock+" 格"
+                : sim.Energy>=sim.EnergyCap ? "灵能已满"
+                : interval>0 ? (interval-sim.Tick%interval)+" 格后恢复 1 灵能" : "无自然回能";
+            energyText.text=regen+(sim.OverclockLeft>0?"   超频 ×"+sim.OverclockLeft:"");
+        }
         if (gaugeText != null)
         {
-            bool show = sim.GaugeMax > 0 && sim.Gauge > 0;
+            bool show = sim.Gauge > 0 || sim.Marks > 0 || sim.EchoReady || sim.SprintReady;
             gaugeText.gameObject.SetActive(show);
-            if (show) gaugeText.text = "回收 " + sim.Gauge + " / " + sim.GaugeMax;
+            if (show) gaugeText.text = (sim.Gauge > 0 ? "回收 " + sim.Gauge + " / " + sim.GaugeMax + "   " : "")
+                + (sim.Marks > 0 ? "<color=#FFB399>标记 " + sim.Marks + "/4</color>   " : "") +
+                (sim.EchoReady ? "余韵 +" + TalentLibrary.EchoBonus : "") + (sim.SprintReady ? "  疾走 1/2" : "");
         }
-        if (enemyHpText != null) enemyHpText.text = sim.Enemy.Name + "\n" + sim.EnemyHp + " / " + sim.EnemyMaxHp;
+        if (enemyHpText != null) enemyHpText.text = (sim.FinalWatch ? (sim.Phase2 ? "值守员 · 第二班" : "值守员 · 第一班") : sim.Enemy.Name) + "\n" + sim.EnemyHp + " / " + sim.EnemyMaxHp;
 
         if (view != null)
         {
             view.SetHpBars(sim.PlayerHp, sim.PlayerMaxHp, sim.EnemyHp, sim.EnemyMaxHp);
-            view.SetStageLabel(GameManager.Instance != null ? GameManager.Instance.currentStageIndex : 1);
+            if (!Tutorial.Active) view.SetStageLabel(GameManager.Instance != null ? GameManager.Instance.currentStageIndex : 1);
         }
         if (stageInfoText != null)
-            stageInfoText.text = Tutorial.Active ? "" : ("第 " + GameManager.Instance.currentStageIndex + " 层    /    " + sim.Enemy.Name);
+        {
+            string title=Tutorial.Active?"":Facility.BattleLabel(GameManager.Instance)+"    /    "+sim.Enemy.Name;
+            var goods=Tutorial.Active?null:MarketSystem.ForEnemy(GameManager.Instance.currentEnemySpecies);
+            if(goods!=null)
+            {
+                title+="    ·    "+goods.name+"  "+(sim.RecoveryGrade>0?"完整回收":sim.RecoveryGrade<0?"材料破损":
+                    "卸力或格挡 "+sim.RecoveryBlocked+"/8 保全，单次伤害满 16 破损");
+                stageInfoText.enableAutoSizing=true;
+                stageInfoText.fontSizeMin=15;stageInfoText.fontSizeMax=22;
+                stageInfoText.enableWordWrapping=false;
+            }
+            stageInfoText.text=title;
+        }
 
         if (enemyIntentText != null)
         {
@@ -908,9 +960,19 @@ public partial class BattleSystem : MonoBehaviour
     private IEnumerator FinishRoutine()
     {
         bool win = sim.Outcome == CombatOutcome.Win;
-        RaiseBattleEnded(win);
-
-        yield return new WaitForSecondsRealtime(0.9f);
+        ObservationBook.Finish(sim);
+        if (win && !Tutorial.Active)
+        {
+            // Let the final contact and hit sound land before the clear cue.
+            yield return new WaitForSeconds(.24f);
+            RaiseBattleEnded(true);
+            yield return view.CloseBattle(sim);
+        }
+        else
+        {
+            RaiseBattleEnded(win);
+            yield return new WaitForSecondsRealtime(.9f);
+        }
         if (this == null) yield break;
 
         // 教学关：不记战绩、不进市场、不发奖励，打赢了直接进地图正式开局。
@@ -952,11 +1014,12 @@ public partial class BattleSystem : MonoBehaviour
         }
 
         // 打赢了：先把战绩记上，结局屏/奖励屏都从这里取数
+        int beforeGold = gm.currentGold;
+        int beforeRelics = gm.relics.Count;
         gm.NoteBattleWon(gm.currentStageIndex);
 
-        // 市场：这一格站的是哪个怪种，哪个标的就跌。必须在下面的 SaveSystem.Save() 之前，
-        // 否则存进去的还是没砸盘的价格，读档等于白打。
-        MarketSystem.OnBattleWon(gm.currentEnemySpecies);
+        // Preserve the pending shipment across the reward checkpoint.
+        MarketSystem.OnBattleWon(gm.currentEnemySpecies,sim.RecoveryGrade);
 
         if (cardDescriptionText != null) cardDescriptionText.text = "清场完成";
 
@@ -1004,6 +1067,8 @@ public partial class BattleSystem : MonoBehaviour
         else
         {
             gm.currentGold += Random.Range(15, 31);
+            RewardController.NoteVictory(gm.currentGold-beforeGold,gm.currentPlayerHp-sim.PlayerHp,
+                gm.relics.Count>beforeRelics ? gm.relics[beforeRelics] : null);
             SaveSystem.Save();
             SceneManager.LoadScene("RewardScene");
         }
@@ -1023,13 +1088,22 @@ public partial class BattleSystem : MonoBehaviour
         if (Tutorial.Step == Tutorial.StepStagger)
             return "4 / 6　点「卸力」。这次撕咬有 24 点伤害，格挡只能挡住一部分。卸力能取消整招。";
         if (Tutorial.Step == Tutorial.StepWatchInterrupted)
-            return "5 / 6　卸力盖住了命中格，撕咬会被打断。带「霸体」的招式无法打断。";
-        return "6 / 6　打出两张「普通攻击」，每张 9 点伤害。灵能不够就等一等，每 2 格回复 1 点。";
+            return "5 / 6　卸力能取消撕咬，无法打断霸体。下一击请自己按「停止」试着排牌。";
+        return "6 / 6　自由练习。空格停表，排普攻再格挡。右方向键走一格，空格继续。";
     }
 
     /// <summary>教学关的步骤推进：每到"玩家该看的东西已经发生"的时刻就停表 / 换一步。</summary>
+    private float practiceReadTime = 3f;
+    private bool practiceResult;
     private void StepTutorial()
     {
+        if (Tutorial.Step == Tutorial.StepAttack && !practiceResult && sim.Tick >= 17)
+        {
+            practiceResult = true;
+            string result = sim.StatDamageBlocked > 8 || sim.StatInterrupts > 1 ?
+                "接住了！" : "这次没挡住也没关系。";
+            SetGuide(result + "  用普通攻击收尾。灵能每 2 格回复 1 点。");
+        }
         // 第一拳在第 4 格落下（tick 4 结算完）：立刻停表，让玩家看清"掉血了"，再教怎么挡下一拳。
         if (Tutorial.Step == Tutorial.StepWatchFirst && sim.Tick >= 4)
         {
@@ -1042,8 +1116,8 @@ public partial class BattleSystem : MonoBehaviour
             Tutorial.Step = Tutorial.StepStagger;
             SetGuide(TutorialGuide());
         }
-        // 卸力在第 11 格把「撕咬」整招取消：等玩家看清"零伤害"，tick 11 放开反击。
-        else if (Tutorial.Step == Tutorial.StepWatchInterrupted && sim.Tick >= 11)
+        // 卸力在第 11 格把「撕咬」整招取消：等玩家看清"零伤害"，tick 12 灵能回到 2 后放开反击。
+        else if (Tutorial.Step == Tutorial.StepWatchInterrupted && sim.Tick >= 12)
         {
             Tutorial.Step = Tutorial.StepAttack;
             SetGuide(TutorialGuide());

@@ -18,7 +18,7 @@ using CardCombat;
 ///   卸力课
 ///     4) 冻结：下一招「撕咬 24」比盾厚得多，落在第 11 格 —— 用「卸力」取消整招；
 ///     5) 卸力成功：整招消失，零伤害；
-///     6) 清场：两张普通攻击（9+9=18）刚好打死。
+///     6) 清场：自由排牌，三张普通攻击刚好打死。
 /// </summary>
 public static class Tutorial
 {
@@ -51,7 +51,7 @@ public static class Tutorial
     public const int StepStagger = 3;
     /// <summary>第 5 步：时间恢复，看卸力把整招打断（零伤害）。</summary>
     public const int StepWatchInterrupted = 4;
-    /// <summary>收尾：两张普通攻击清场。</summary>
+    /// <summary>收尾：自由排牌练习。</summary>
     public const int StepAttack = 5;
 
     /// <summary>这一步是不是要停表（等玩家出一张指定的牌）。BattleSystem.Update 用它挡时间。</summary>
@@ -80,15 +80,7 @@ public static class Tutorial
     }
 
     /// <summary>
-    /// 教学关的敌人：受伤的史莱姆，18 血（正好两张普通攻击）。
-    ///
-    /// 命中格是倒推出来的（PlanEnemy：start = Tick + max(2, Lead)，且不早于 lastEnd + Gap + 1）：
-    ///   第一拳「撞击 8」：tick 0 起手 → start = max(4, 0+3+1) = 4，落在第 4 格（不挡，演示掉 8 血）；
-    ///   第二拳「撞击 8」：第一拳结束后 start = max(4+2, 4+1+1) = 6，落在第 6 格。玩家在 tick 4 冻结时
-    ///     放格挡：NextSlot = max(Tick+1, PlayerEnd+1) = 5，格挡占 3 格 → 盖住 5/6/7，必中第 6 格，12 挡 8 → 全免；
-    ///   第四步「撕咬 24」：第二拳结束后 start = max(6+4, 6+1+1) = 10，占 2 格 → 第 11 格命中。
-    ///     玩家在 tick 9 冻结时放「卸力」：PlayerEnd = 7 → NextSlot = 10，盖住 10/11 → 整招取消；
-    ///   最后一招排到第 21 格以后，两张普攻（第 13、15 格结算）先把它打死。
+    /// 前三次命中在第 4、6、11 格。第 17 格再来一次撞击，留给玩家自主排牌。
     /// </summary>
     public static EnemyTemplate BuildEnemy()
     {
@@ -96,16 +88,16 @@ public static class Tutorial
         {
             Id = EnemyId,
             Name = "受伤的史莱姆",
-            MaxHp = 18,
-            // 教学关不要演"半血狂暴"：两张普通攻击打掉第一张时正好把它压到 50%，
-            // 会弹出"激怒"提示，把最后一步的注意力带走。0 = 永不触发。
+            MaxHp = 27,
+            // 关闭激怒，避免干扰最后一次自由练习。
             Phase2AtPercent = 0,
             Moves = new List<EnemyMove>
             {
                 new EnemyMove("撞击", 1, 8, 4, false, 3),
                 new EnemyMove("撞击", 1, 8, 2, false, 1),
                 new EnemyMove("撕咬", 2, 24, 4, false, 1),
-                new EnemyMove("撞击", 1, 8, 10, false, 10)
+                new EnemyMove("撞击", 1, 8, 6, false, 1),
+                new EnemyMove("撞击", 1, 8, 16, false, 1)
             }
         };
     }

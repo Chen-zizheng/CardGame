@@ -1,4 +1,5 @@
 using UnityEngine;
+using DG.Tweening;
 using UnityEngine.UI;
 using TMPro;
 using System.Collections.Generic;
@@ -27,14 +28,13 @@ public class MapView : MonoBehaviour
 
     private const float NodeSize = 84f;
     private const float ContentWidth = 1240f;
-    private const float EdgePadding = 70f;
+    private const float EdgePadding = 118f;
 
     // 地图节点在 Content 里的坐标原点（生成时整叠居中用）
     private Vector2 layoutOrigin;
 
-    // 默认缩放：1.6 倍于"刚好入屏"，即一屏看 5 层上下（地图比屏幕长）
-    private const float DefaultZoom = 1.6f;
-
+    private const float Pitch = 1.23f;
+    private bool slideToFloor;
     private MapDrag drag;
     private RectTransform viewport;
     private Canvas canvas;
@@ -88,11 +88,11 @@ public class MapView : MonoBehaviour
     // 拖动用的透明板：排在 Content 前面，所以不会挡住节点的点击
     private void EnsureDragSurface()
     {
+        drag = viewport.GetComponent<MapDrag>() ?? viewport.gameObject.AddComponent<MapDrag>();
         Transform existing = viewport.Find("MapDragSurface");
         if (existing != null)
         {
-            drag = existing.GetComponent<MapDrag>();
-            if (drag == null) drag = existing.gameObject.AddComponent<MapDrag>();
+
             return;
         }
 
@@ -111,11 +111,21 @@ public class MapView : MonoBehaviour
         img.color = new Color(0f, 0f, 0f, 0f);
         img.raycastTarget = true;
 
-        drag = go.AddComponent<MapDrag>();
+
     }
+
+    internal static bool ArrivingFromReward;
+    private Image arrival;
 
     private void Start()
     {
+        if (ArrivingFromReward)
+        {
+            ArrivingFromReward=false;
+            var target=GetComponentInParent<Canvas>() ?? Object.FindObjectOfType<Canvas>();
+            if(target && MapManager.Instance!=null && mapNodePrefab && mapLinePrefab)
+                arrival=UiSkin.CreatePanel(target.transform,"MapFade",new Color32(4,17,21,255));
+        }
         // 进地图就把"这一局要打几层"对齐到地图的实际层数。
         // 选人时 MapManager 可能还不存在，那时候拿到的是场景里的旧值（3）。
         if (GameManager.Instance != null) GameManager.Instance.SyncStageCountFromMap();
@@ -128,13 +138,18 @@ public class MapView : MonoBehaviour
     {
         if (MapManager.Instance == null || mapNodePrefab == null || mapLinePrefab == null) return;
 
-        // 先开市再存盘：价格（公告、需求、上一场的砸盘）都结算完之后，
+        // 先开市再存盘：价格（订单、到货和回收）都结算完之后，
         // 玩家才是在"知道这一层价钱"的情况下决定打哪一格，存档也才是自洽的。
         OpenMarket();
         SaveSystem.Save();
 
         BuildMapVisuals(false);
         ShowMarketPanel();
+        if (arrival)
+        {
+            arrival.transform.SetAsLastSibling();
+            arrival.DOFade(0,.22f).SetLink(arrival.gameObject).OnComplete(()=>Destroy(arrival.gameObject));
+        }
     }
 
     /// <summary>
@@ -157,54 +172,43 @@ public class MapView : MonoBehaviour
     private void OpenMarket()
     {
         int seed = MapManager.Instance != null ? MapManager.Instance.mapSeed : 0;
-        if (!MarketSystem.Ready) MarketSystem.ResetForNewRun(seed);
+        if (!MarketSystem.Ready || MarketSystem.Layer == 0) MarketSystem.ResetForNewRun(seed);
 
-        // 读老档/直接跳层时会逐层补结算，所以这里给的是"当前要打的层"，不是+1
-        GameManager gm = GameManager.Instance;
-        MarketSystem.EnterLayer(gm != null ? gm.currentStageIndex : 1);
+        // 选路时就进入待选层，不能在点击节点时把刚下的空单提前结掉。
+        var map=MapManager.Instance;
+        MarketSystem.EnterLayer(Mathf.Min(map.VisitedDepth+1,map.mapConfig.totalLayers));
     }
 
-    /// <summary>把市场面板挂到这张地图的 Canvas 上（重复调用只会替换，不会叠一摞）。</summary>
     private void ShowMarketPanel()
     {
         if (canvas == null) canvas = GetComponentInParent<Canvas>();
         if (canvas == null) canvas = Object.FindObjectOfType<Canvas>();
         if (canvas == null || contentParent == null) return;
-
-        if (MarketPanel.Create(canvas.transform) == null) return;
-
-        // 天赋弹窗是 BuildMapVisuals 里最后建的（在地图之后、面板之前）。
-        // 面板刚插到最上层会盖住它的压暗层，而且能隔着弹窗点交易 —— 把弹窗提回最上面。
+        MarketPanel.Create(canvas.transform);
+        NightCounter.Mount(canvas.transform);
+        PumpRoom.Mount(canvas.transform,RebuildMap);
+        MarketPanel.MountNews(canvas.transform);
         Transform modal = canvas.transform.Find("TalentChoice");
         if (modal != null) modal.SetAsLastSibling();
-
-        // 面板占了右边一竖条。整张地图往左让半个面板宽，节点中心才不会被压住
-        // （ContentWidth 1240 在 1920 的屏上本来就在中间留了空，让这半个面板宽够用）。
         Vector2 p = contentParent.anchoredPosition;
-        p.x = -MarketPanel.Width * 0.5f;
+        p.x = 0f;
         contentParent.anchoredPosition = p;
     }
 
     private void BuildMapVisuals(bool preserveView)
     {
         int totalLayers = MapManager.Instance.mapConfig.totalLayers;
-        float layerSpacing = MapManager.Instance.mapConfig.layerVerticalSpacing;
+        float layerSpacing = MapManager.Instance.mapConfig.layerVerticalSpacing * Pitch;
 
         PrepareFlatCanvas();
 
-        // 10 层 × 150 = 1350，加上节点和上下留白约 1570（旧的 7 层是 1120）。
-        // fitScale = 整张图刚好装进一屏的比例；实际显示 = fitScale × zoom，
-        // 默认 zoom 1.6 → 一屏只能看到 5 层左右，剩下的靠拖动，像杀戮尖塔那样"图比屏幕长"。
         float contentHeight = (totalLayers - 1) * layerSpacing + NodeSize + EdgePadding * 2f;
-        float viewportHeight = viewport != null && viewport.rect.height > 100f ? viewport.rect.height : 1080f;
-        float fitScale = Mathf.Clamp((viewportHeight - 24f) / contentHeight, 0.45f, 1f);
-
         contentParent.sizeDelta = new Vector2(ContentWidth, contentHeight);
         contentParent.localScale = Vector3.one;
 
         // 重画之前先把上一轮的节点和线收掉。直接 Destroy 的话它们会活到帧末，
         // 新节点压上旧节点，一帧里会出现两层圆盘；所以先脱父再销毁。
-        float keepY = contentParent.anchoredPosition.y;
+
         for (int i = contentParent.childCount - 1; i >= 0; i--)
         {
             Transform child = contentParent.GetChild(i);
@@ -212,51 +216,45 @@ public class MapView : MonoBehaviour
             Destroy(child.gameObject);
         }
 
-        // 整叠节点在竖直方向居中：层 0（起点）在下，Boss 在上
-        layoutOrigin = new Vector2(0f, -(totalLayers - 1) * layerSpacing * 0.5f);
+        // 整叠节点在竖直方向居中：入口在上，向下直抵值守室
+        layoutOrigin = new Vector2(0f, (totalLayers - 1) * layerSpacing * 0.5f);
 
         CreateScrim();
+        Facility.DrawFloors(contentParent, layoutOrigin.y, layerSpacing, totalLayers);
         DrawAllLines(totalLayers);
         DrawAllNodes(totalLayers);
+        if(Spillway.FacilityMap && Spillway.Floor==8 && Spillway.Run.Door)
+        {
+            var row=MapManager.Instance.GetNodesByLayer(7);
+            var prior=MapManager.Instance.GetNodesByLayer(6).Find(n=>n.isVisited);
+            var spot=new Vector2(411,Point(row[0]).y);
+            if(prior!=null)
+            {
+                var start=Point(prior);
+                var elbow=start+new Vector2(64,54);
+                var joint=new Vector2(spot.x,elbow.y);
+                CreateLineBetween(start+new Vector2(33,28),elbow,.88f,3);
+                CreateLineBetween(elbow,joint,.88f,3);
+                CreateLineBetween(joint,spot+Vector2.up*31,.88f,3);
+            }
+            var key=UiSkin.CreateButton(contentParent,"PumpDoor","零号泵房",Vector2.one*.5f,Vector2.one*.5f,spot,new Vector2(173,62),23);
+            BrassPlate.Fit(key,new Color32(11,70,69,255),UiSkin.Mint);
+            IconTip.Attach(key.gameObject,"隐藏支线","不消耗层数。先修泵，再决定水流向哪里。");
+            key.onClick.AddListener(()=>PumpRoom.Enter(canvas.transform,RebuildMap));
+        }
 
         if (drag != null && viewport != null)
         {
-            drag.minZoom = 0.72f;   // 缩到底能勉强看到全图，用来"远眺"
-            drag.maxZoom = 2.8f;
-            float startZoom = preserveView && drag.Zoom > 0.01f ? drag.Zoom : DefaultZoom;
-            drag.Configure(contentParent, viewport, canvas, fitScale, startZoom);
-            if (preserveView)
-            {
-                // Configure 会把视角打回最底层，这里把玩家刚才看到的位置接回去
-                Vector2 p = contentParent.anchoredPosition;
-                p.y = keepY;
-                contentParent.anchoredPosition = p;
-                drag.RecalculateBounds();
-            }
-            else
-            {
-                drag.JumpToBottom();
-            }
-
-            // 镜头落回"你现在站的那一层"：只设一次初始位置，之后照常拖 / 缩放。
+            drag.Configure(contentParent,viewport,canvas,layerSpacing);
             FocusOnCurrentProgress();
         }
-
-        CreateZoomControls();
-        CreateZoomHint();
-
-        // 打完第 3/6/9 层会攒下一次天赋选择。回到地图时补弹窗——
-        // 放在地图建好之后，这样弹窗关掉时底下已经是一张能点的图。
+        BuildNavigation();
         TalentChoice.TryShow();
-
-        Debug.Log("【MapView】可视化地图生成完毕！层数=" + totalLayers
-                  + " 适配缩放=" + fitScale.ToString("0.00")
-                  + " 默认缩放=" + DefaultZoom.ToString("0.00"));
     }
 
     /// <summary>
     /// 回到地图时，把镜头对到"当前该做决定的那一层"：找最上面一层还有可走节点的地方，
-    /// 取这一层的平均高度，放在视口偏下 42% 的位置（上面留出接下来的路）。
+    /// 取这一层的平均高度，放在视口偏上 62% 的位置（下面留出接下来的路）。
     /// 只设一次初始位置，玩家之后照样能拖能缩 —— 不是锁镜头。
     /// </summary>
     private void FocusOnCurrentProgress()
@@ -303,80 +301,96 @@ public class MapView : MonoBehaviour
 
         if (focusLayer < 0) focusY = 0f;
 
-        drag.FocusContentY(layoutOrigin.y + focusY, 0.42f);
+        drag.FocusContentY(layoutOrigin.y - focusY * Pitch, .63f, !slideToFloor);
     }
 
-    // 背景是一张暖橙色的战场图，节点直接压上去会糊成一团。
-    // 盖一层 0.34 的黑，只为了让深色圆盘和细描边"跳"出来。
     private void CreateScrim()
     {
-        if (canvas == null) return;
-        if (canvas.transform.Find("MapScrim") != null) return;
-
-        GameObject go = new GameObject("MapScrim", typeof(RectTransform), typeof(Image));
-        go.transform.SetParent(canvas.transform, false);
-
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
-
-        Image img = go.GetComponent<Image>();
-        img.color = new Color(0.04f, 0.035f, 0.06f, 0.34f);
-        img.raycastTarget = false;
-
-        go.transform.SetSiblingIndex(1);
+        if(canvas==null||canvas.transform.Find("Shade"))return;
+        ShaftShade.Add(canvas.transform,true);
+        canvas.transform.Find("Shade").SetSiblingIndex(1);
     }
 
-    // 右侧的 ＋/－ 缩放按钮（没有滚轮也能用）
-    private void CreateZoomControls()
+    TextMeshProUGUI resources;
+    int shownGold,shownHp,shownMax;
+
+    void LateUpdate()=>UpdateResources(false);
+
+    void UpdateResources(bool force)
     {
-        if (canvas == null) return;
-        if (canvas.transform.Find("MapZoomIn") != null) return;
-
-        Button zoomIn = UiSkin.CreateButton(canvas.transform, "MapZoomIn", "＋",
-            new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-48f, 70f), new Vector2(56f, 56f), 28f);
-        zoomIn.transform.SetAsLastSibling();
-        zoomIn.onClick.AddListener(() => { if (drag != null) drag.ZoomBy(0.25f); });
-
-        Button zoomOut = UiSkin.CreateButton(canvas.transform, "MapZoomOut", "－",
-            new Vector2(1f, 0.5f), new Vector2(1f, 0.5f), new Vector2(-48f, 6f), new Vector2(56f, 56f), 28f);
-        zoomOut.transform.SetAsLastSibling();
-        zoomOut.onClick.AddListener(() => { if (drag != null) drag.ZoomBy(-0.25f); });
+        var gm=GameManager.Instance;
+        if(!resources || !gm)return;
+        if(!force && shownGold==gm.currentGold && shownHp==gm.currentPlayerHp && shownMax==gm.playerMaxHp)return;
+        shownGold=gm.currentGold;
+        shownHp=gm.currentPlayerHp;
+        shownMax=gm.playerMaxHp;
+        resources.text="生命 "+shownHp+"/"+shownMax+"  ·  补给点 "+shownGold;
+        resources.color=shownHp*3<=shownMax?new Color32(255,165,136,255):UiSkin.Mint;
     }
 
-    private void CreateZoomHint()
+    private void BuildNavigation()
     {
-        if (canvas == null) return;
-        if (canvas.transform.Find("MapZoomHint") != null) return;
-
-        TextMeshProUGUI hint = UiSkin.CreateText(canvas.transform, "MapZoomHint", "点击亮起的节点前进　·　Esc 打开菜单",
-            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 28f), new Vector2(860f, 30f),
-            17f, new Color(UiSkin.Dim.r, UiSkin.Dim.g, UiSkin.Dim.b, 0.72f));
-        hint.transform.SetAsLastSibling();
+        if(!canvas)return;
+        resources=Facility.Brief(canvas.transform);
+        UpdateResources(true);
+        if(canvas.transform.Find("LocateFloor"))return;
+        Vector2 a=new Vector2(1,0);
+        var go=UiSkin.CreateButton(canvas.transform,"LocateFloor","回到当前层",a,a,new Vector2(-56,60),new Vector2(200,58),23);
+        go.onClick.AddListener(()=>{slideToFloor=true;FocusOnCurrentProgress();slideToFloor=false;});
+        var guide = UiSkin.CreatePanel(canvas.transform,"MapGuide",Color.white);
+        UiSkin.SetRect(guide.gameObject,a,a,new Vector2(-56,127),new Vector2(200,40));
+        UiSkin.Frame(guide,new Color(.024f,.052f,.05f,.88f),new Color(.72f,.55f,.29f,.62f),1,7);
+        var center = Vector2.one*.5f;
+        UiSkin.CreateText(guide.transform,"ScrollHint","滚轮或拖动上下浏览",center,center,Vector2.zero,new Vector2(194,36),19,UiSkin.Ink);
     }
 
-    // 两遍画线：
-    //   第一遍所有路都很淡（alpha 0.10）——只是"这张图有分叉"的信息，不该抢眼；
-    //   第二遍把「当前能走的那几条」提亮（alpha 0.55、宽 3），视线自然被引到下一步。
-    // 以前全部同亮度，十六个节点交叉出来的就是一团网。
+    // 保留存档坐标，只在显示时将设施翻成向下探索。
+    private Vector2 Point(MapNode node)
+    {
+        return layoutOrigin + new Vector2(node.position.x*.83f, -node.position.y*Pitch);
+    }
+
     private void DrawAllLines(int totalLayers)
     {
         for (int layer = 0; layer < totalLayers - 1; layer++)
         {
-            foreach (MapNode node in MapManager.Instance.GetNodesByLayer(layer))
+            var row = MapManager.Instance.GetNodesByLayer(layer);
+            var next = MapManager.Instance.GetNodesByLayer(layer+1);
+            // 两排之间全部相通时只画一条公共走廊；部分连通的岔路仍逐条画。
+            if (row.Count > 1 && next.Count > 1 && row.TrueForAll(n =>
+                next.TrueForAll(m => System.Array.IndexOf(n.connectedNodeIds, m.nodeId) >= 0)))
+            {
+                float y = Mathf.Lerp(Point(row[0]).y, Point(next[0]).y, .58f);
+                float left = float.MaxValue, right = float.MinValue;
+                bool lit = false;
+                foreach (var n in row)
+                {
+                    Vector2 p = Point(n);
+                    left = Mathf.Min(left,p.x); right = Mathf.Max(right,p.x);
+                    lit |= n.isAccessible || n.isVisited;
+                    CreateLineBetween(p+Vector2.down*66, new Vector2(p.x,y), n.isVisited || n.isAccessible ? .9f : .32f, 3f);
+                }
+                foreach (var n in next)
+                {
+                    Vector2 p = Point(n);
+                    left = Mathf.Min(left,p.x); right = Mathf.Max(right,p.x);
+                    CreateLineBetween(new Vector2(p.x,y),p+Vector2.up*40,n.isVisited || n.isAccessible ? .9f : .32f,3f);
+                }
+                CreateLineBetween(new Vector2(left,y),new Vector2(right,y),lit ? .72f : .32f,3f);
+                continue;
+            }
+            foreach (MapNode node in row)
             {
                 foreach (int targetId in node.connectedNodeIds)
                 {
                     MapNode targetNode = MapManager.Instance.GetNodeById(targetId);
                     if (targetNode != null)
                     {
-                        Vector2 a = node.position + layoutOrigin;
-                        Vector2 b = targetNode.position + layoutOrigin;
-                        CreateLineBetween(a, b, 0.10f, 2f);
-                        if (node.isAccessible) CreateLineBetween(a, b, 0.55f, 3f);
+                        Vector2 a = Point(node);
+                        Vector2 b = Point(targetNode);
+                        bool active = node.isVisited && (targetNode.isVisited || targetNode.isAccessible);
+                        Vector2 direction = (b-a).normalized;
+                        CreateLineBetween(a + direction*41f, b - direction*41f, active ? .92f : node.isAccessible ? .68f : .32f, active ? 5f : 3f);
                     }
                 }
             }
@@ -402,7 +416,20 @@ public class MapView : MonoBehaviour
         lineRect.localEulerAngles = new Vector3(0, 0, angle);
 
         Image lineImage = lineObj.GetComponent<Image>();
-        if (lineImage != null) UiSkin.MapLine(lineImage, alpha, width);
+        if (lineImage == null) return;
+        lineImage.sprite=null;
+        lineImage.raycastTarget=false;
+        lineImage.color=new Color(.085f,.065f,.04f,.93f);
+        lineRect.sizeDelta=new Vector2(distance,width+3);
+        Color brass=alpha>=.65f?new Color32(255,209,127,255):new Color32(153,135,97,245);
+        var tube=UiSkin.CreatePanel(lineRect,"Pipe",brass);
+        tube.rectTransform.offsetMin=new Vector2(0,1.5f);
+        tube.rectTransform.offsetMax=new Vector2(0,-1.5f);
+        if(distance>74f){
+            var joint=UiSkin.CreatePanel(lineRect,"Joint",brass);
+            UiSkin.SetRect(joint.gameObject,Vector2.one*.5f,Vector2.one*.5f,Vector2.zero,Vector2.one*8);
+            joint.transform.localRotation=Quaternion.Euler(0,0,45);
+        }
     }
 
     private void DrawAllNodes(int totalLayers)
@@ -418,7 +445,7 @@ public class MapView : MonoBehaviour
                 nodeRect.anchorMax = new Vector2(0.5f, 0.5f);
                 nodeRect.pivot = new Vector2(0.5f, 0.5f);
                 nodeRect.sizeDelta = new Vector2(NodeSize, NodeSize);
-                nodeRect.anchoredPosition = node.position + layoutOrigin;
+                nodeRect.anchoredPosition = Point(node);
                 nodeRect.localScale = Vector3.one;
 
                 SetupNodeVisuals(nodeObj, node);
@@ -426,7 +453,7 @@ public class MapView : MonoBehaviour
                 Button btn = nodeObj.GetComponent<Button>();
                 if (btn != null)
                 {
-                    btn.transition = Selectable.Transition.ColorTint;
+                    btn.transition = Selectable.Transition.None;
                     btn.onClick.AddListener(() => OnNodeClicked(node));
                 }
             }
@@ -439,28 +466,21 @@ public class MapView : MonoBehaviour
 
         if (bgImage != null)
         {
-            // 类型决定强调色，状态只影响描边亮度（UiSkin 里统一处理）
-            // 类型由字形表达，描边颜色只在暖/冷两根轴上做轻微区分，
-            // 不再有"红黄青洋红"四色齐飞。
-            Color accent = new Color(0.72f, 0.90f, 0.86f);   // 薄荷：普通战斗
-            string glyph = "m_combat";
-            switch (nodeData.nodeType)
+            Color accent = nodeData.nodeType == MapNodeType.Elite ? new Color32(255,147,122,255) :
+                nodeData.nodeType == MapNodeType.Event ? new Color32(147,209,255,255) :
+                nodeData.nodeType == MapNodeType.ClockRoom ? new Color32(217,177,255,255) :
+                nodeData.nodeType == MapNodeType.Normal || nodeData.nodeType == MapNodeType.Lab ?
+                new Color32(147,237,211,255) : new Color32(250,203,133,255);
+            DoorSeal.Mount(nodeObj,nodeData,accent);
+
+            string caption = Facility.Caption(nodeData);
+            if(nodeData.nodeType==MapNodeType.Event && !nodeData.isVisited && Spillway.Career(nodeData.layerIndex+1))
             {
-                case MapNodeType.Elite:
-                    accent = new Color(0.90f, 0.56f, 0.58f); glyph = "m_elite"; break;
-                case MapNodeType.Campfire:
-                    accent = new Color(0.96f, 0.78f, 0.56f); glyph = "m_fire"; break;
-                case MapNodeType.Shop:
-                    accent = new Color(0.90f, 0.86f, 0.64f); glyph = "m_shop"; break;
-                case MapNodeType.Boss:
-                    accent = new Color(0.86f, 0.58f, 0.86f); glyph = "m_boss"; break;
-                case MapNodeType.Event:
-                    // 冷青：和战斗的薄荷、精英的砖红都拉开，一眼是"这里不打架"
-                    accent = new Color(0.62f, 0.86f, 0.96f); glyph = "m_event"; break;
+                caption=GameManager.Instance.ClassName+" · 钥匙";
+                IconTip.Attach(nodeObj,Spillway.CareerTitle,"职业事件    /    零号泵房的钥匙");
             }
-
-            UiSkin.MapNode(nodeObj, nodeData.isAccessible, nodeData.isVisited, accent, UiSkin.MapGlyph(glyph));
-
+            if(nodeData.nodeType==MapNodeType.Lab && !Spillway.Run.HasKey && !nodeData.isVisited)
+                caption="实验室 · 备用钥匙";
             // ---- 战斗格上写「这一格站的是谁」----
             // 以前格子只标普通/精英/Boss，进去才知道打什么，于是"这层该打谁"没法规划，
             // 市场系统里"打什么怪压什么价"也就成了抽盲盒。这里把名字提前亮出来。
@@ -478,33 +498,124 @@ public class MapView : MonoBehaviour
                     ? EnemyLibrary.IdForStage(nodeData.layerIndex) : nodeData.speciesId;
                 string who = EnemyLibrary.NameOf(species, nodeData.layerIndex, tier, mapSeed);
 
-                // 走过的、够不着的都压暗：字还在（能回头看这层是什么），但不抢视线
-                float alpha = nodeData.isVisited ? 0.26f : (nodeData.isAccessible ? 0.95f : 0.55f);
-                UiSkin.CreateText(nodeObj.transform, "Species", who,
-                    new Vector2(0.5f, 0f), new Vector2(0.5f, 1f), new Vector2(0f, -5f),
-                    new Vector2(176f, 18f), 12.5f, new Color(accent.r, accent.g, accent.b, alpha),
-                    TextAlignmentOptions.Center);
+                if (!nodeData.isVisited)
+                    {
+                    string note=CombatSim.Trait(species);
+                    var market=MarketSystem.ForEnemy(species);
+                    if(nodeData.isAccessible && market!=null)
+                        note+="\n"+market.name+"    /    卸力或累计挡 8 增产，单次伤害满 16 减产。先达成者生效。";
+                    IconTip.Attach(nodeObj,who,note);
+                }
+                caption = nodeData.nodeType == MapNodeType.Boss ? "十层夜班" :
+                    nodeData.nodeType == MapNodeType.Elite ? "精英 · " + who : who;
             }
+            Facility.Tag(nodeObj.transform, nodeData, caption, accent);
 
             Button btn = nodeObj.GetComponent<Button>();
             if (btn != null) btn.interactable = nodeData.isAccessible && !nodeData.isVisited;
 
-            if (nodeData.isAccessible) SheenNode(nodeObj);
         }
     }
 
-    // 可走的节点扫一道柔光（见 MapNodeSheen）：比整体缩放"呼吸"安静，也更像玻璃里在反光
-    private void SheenNode(GameObject nodeObj)
+    private bool atDoor;
+
+    private void OnNodeClicked(MapNode nodeData)
     {
-        if (nodeObj == null) return;
-        if (nodeObj.GetComponent<MapNodeSheen>() != null) return;
-        nodeObj.AddComponent<MapNodeSheen>();
+        if (atDoor || !nodeData.isAccessible || nodeData.isVisited) return;
+        if (nodeData.nodeType == MapNodeType.Elite && canvas != null)
+        {
+            atDoor = true;
+            Facility.Warn(canvas.transform, nodeData, () => atDoor = false, () => EnterNode(nodeData));
+            return;
+        }
+        if (nodeData.nodeType == MapNodeType.Boss && canvas != null)
+        {
+            atDoor = true;
+            StartCoroutine(KnockTwice(nodeData));
+            return;
+        }
+        EnterNode(nodeData);
     }
 
-    /// <summary>
-    /// 玩家点击某个节点的逻辑
-    /// </summary>
-    private void OnNodeClicked(MapNode nodeData)
+    private System.Collections.IEnumerator KnockTwice(MapNode node)
+    {
+        var shade = UiSkin.CreatePanel(canvas.transform, "NightDoor", new Color(.004f,.035f,.04f,.95f));
+        shade.raycastTarget = true;
+        shade.sprite = UiSkin.LoadSprite("Art/map_bg");
+        shade.color = new Color(.41f, .52f, .54f, 1f);
+        var root = shade.transform;
+        Vector2 c = new Vector2(.5f,.5f);
+        var amber = new Color32(255,209,144,255);
+        UiSkin.CreateText(root,"Floor","十层    /    夜班交接",c,c,new Vector2(0,164),new Vector2(900,45),23,amber);
+        var text = UiSkin.CreateText(root,"Voice",Spillway.Run.outcome==1?"雨水管里，传来一阵划水声。":Spillway.Run.outcome==2?"门后的广播正在试音。":"门后，有人把收音机拧小了。",c,c,new Vector2(0,60),new Vector2(1060,82),40,UiSkin.Ink);
+        var button = UiSkin.CreateButton(root,"Knock","敲门    0 / 2",c,c,new Vector2(0,-82),new Vector2(310,74),27);
+        var label = button.GetComponentInChildren<TextMeshProUGUI>();
+        int count = 0;
+        var audio = BattleAudio.Ensure();
+        button.onClick.AddListener(() =>
+        {
+            if (count >= 2) return;
+            count++;
+            audio.Knock(count == 1 ? 1f : .96f, 1f);
+            label.text = "敲门    " + count + " / 2";
+            if (count == 1) text.text = "再敲一下。";
+            else button.interactable = false;
+        });
+        while (count < 2) yield return null;
+        yield return new WaitForSeconds(.52f);
+        button.gameObject.SetActive(false);
+        text.text = "门里传来两声轻响。";
+        audio.Knock(.81f,.6f);
+        yield return new WaitForSeconds(.28f);
+        audio.Knock(.76f,.6f);
+        yield return new WaitForSeconds(.52f);
+        text.text = "接着，好多双手一起敲了回来。";
+        for (int i = 0; i < 7; i++)
+        {
+            audio.Knock(.62f + (i*3 % 7)*.09f, .42f);
+            yield return new WaitForSeconds(i == 3 ? .18f : .056f);
+        }
+        yield return new WaitForSeconds(.65f);
+        // Reveal the room while the answering knocks are still audible.
+        // This runs on the map, so no combat ticks pass behind the curtain.
+        var room=UiSkin.CreatePanel(root,"LastWatch",Color.white);
+        room.sprite=UiSkin.LoadSprite("Art/shift_watch");
+        room.gameObject.AddComponent<FullBleedImage>();
+        UiSkin.CreatePanel(root,"Dusk",new Color(.014f,.037f,.052f,.40f));
+        var page=SalvageLayout.Surface(root,"NightWatch");
+        var dial=WatchFace.Add(page,new Vector2(347,0),829);
+        dial.Portrait(true,false);
+        var portrait=SalvageLayout.Plate(page,"Keeper",347,0,782,782,Color.white);
+        portrait.sprite=EnemyArt.Load(EnemyLibrary.Lord);
+        portrait.preserveAspect=true;
+        LivingLayer.Add(portrait.transform,EnemyLibrary.Lord,true);
+        var note=SalvageLayout.Box(page,"Oath",-434,9,721,512);
+        Afterglow.Behind(note,1190,785);
+        SalvageLayout.Label(note,"Place","B10     /     夜班值守室",0,176,656,50,27,amber);
+        SalvageLayout.Label(note,"Name","最后的值守员",0,76,711,116,76,UiSkin.Ink).characterSpacing=7;
+        SalvageLayout.Rail(note,0,2,505,amber);
+        SalvageLayout.Label(note,"Story",Spillway.Run.outcome==1?"「天台的门，我替你留着。」":Spillway.Run.outcome==2?"「最后那个名字，留给我来念。」":"「交接簿上，还差你的笔迹。」",0,-60,701,73,30,amber);
+        SalvageLayout.Label(note,"Tip","每逢偶数招，它会复现你最近打完的攻击牌。\n完全格挡或卸力，能让它露出破绽。",0,-164,690,110,24,UiSkin.Ink);
+        var shadeIn=page.gameObject.AddComponent<CanvasGroup>();
+        bool skip=false;
+        SalvageLayout.Key(page,"EnterWatch","开始交班",-434,-333,291,67,24).onClick.AddListener(()=>skip=true);
+        audio.Signal(WatchCue.Toll,.85f);
+        for(float t=0;t<3.6f && !skip;t+=Time.deltaTime)
+        {
+            if(LivingLayer.Enabled)
+            {
+                float u=Mathf.SmoothStep(0,1,Mathf.Clamp01(t/.59f));
+                shadeIn.alpha=u;
+                dial.rectTransform.localRotation=Quaternion.Euler(0,0,(1-u)*-36);
+                portrait.rectTransform.anchoredPosition=new Vector2(347,54*(1-u));
+                note.anchoredPosition=new Vector2(-434-95*(1-u),9);
+            }
+            yield return null;
+        }
+        EnterNode(node);
+    }
+
+    private void EnterNode(MapNode nodeData)
     {
         Debug.Log($"点击了节点 ID: {nodeData.nodeId}, 类型: {nodeData.nodeType}");
 
@@ -524,11 +635,6 @@ public class MapView : MonoBehaviour
             MapNode nextNode = MapManager.Instance.GetNodeById(nextId);
             if (nextNode != null) nextNode.isAccessible = true;
         }
-
-        // 市场开市：踏进这一层就算"过了一层"。公告兑现、需求 +5%、空头强制平仓都在这里，
-        // 所以这一层打什么怪，是从这个开市价往下砸的 —— 价格链路必须在这之前结清。
-        // 放在点击处而不是地图显示处，是因为篝火/商店/事件格不进战斗、也不会推进 currentStageIndex。
-        if (MarketSystem.Ready) MarketSystem.EnterLayer(nodeData.layerIndex + 1);
 
         switch (nodeData.nodeType)
         {
@@ -562,7 +668,11 @@ public class MapView : MonoBehaviour
                 break;
 
             case MapNodeType.Event:
-                OpenEvent();
+                OpenEvent(nodeData.layerIndex + 1);
+                break;
+            case MapNodeType.ClockRoom:
+            case MapNodeType.Lab:
+                Facility.Special(canvas.transform, nodeData.nodeType, RebuildMap);
                 break;
         }
     }
@@ -572,15 +682,16 @@ public class MapView : MonoBehaviour
     /// 种子由「层数 + 地图种子」决定，所以同一张图上的同一个格子，
     /// 重开也在同一个位置（存读档不会变成另一个事件）。
     /// </summary>
-    private void OpenEvent()
+    private void OpenEvent(int floor)
     {
         GameManager gm = GameManager.Instance;
         if (gm == null) { RebuildMap(); return; }
 
-        int seed = gm.currentStageIndex * 7919;
+        if(Spillway.Career(floor)){PumpRoom.Career(canvas.transform,floor,RebuildMap);return;}
+        int seed = floor * 7919;
         if (MapManager.Instance != null) seed ^= MapManager.Instance.mapSeed;
 
-        EventDef def = EventLibrary.Roll(new SeededRandom(seed), gm.eventsSeen);
+        EventDef def = EventLibrary.ForFloor(floor, new SeededRandom(seed), gm.eventsSeen);
         if (def == null) { RebuildMap(); return; }
 
         if (gm.eventsSeen == null) gm.eventsSeen = new List<string>();

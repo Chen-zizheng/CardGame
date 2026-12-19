@@ -18,11 +18,18 @@ public sealed class ShiftRain : MaskableGraphic
         rt.offsetMin = rt.offsetMax = Vector2.zero;
     }
 
-    private void Update() { SetVerticesDirty(); }
+    bool visible = true;
+    private void Update()
+    {
+        bool change = visible != LivingLayer.Enabled;
+        visible = LivingLayer.Enabled;
+        if (change || visible && Time.timeScale > .001f) SetVerticesDirty();
+    }
 
     protected override void OnPopulateMesh(VertexHelper mesh)
     {
         mesh.Clear();
+        if (!LivingLayer.Enabled) return;
         Rect r = rectTransform.rect;
         if (r.width < 1f || r.height < 1f) return;
         for (int i = 0; i < count; i++)

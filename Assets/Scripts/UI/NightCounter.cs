@@ -1,0 +1,394 @@
+﻿using UnityEngine;
+using UnityEngine.UI;
+using TMPro;
+using CardCombat;
+using System.Collections.Generic;
+using UnityEngine.SceneManagement;
+using DG.Tweening;
+using static SalvageLayout;
+using Item=CounterStock.Item;
+
+public sealed class NightCounter : MonoBehaviour
+{
+    static NightCounter active;
+    static readonly Color Ink=new Color32(9,24,27,255);
+    static readonly Color Rust=new Color32(255,156,129,255);
+    static readonly Color Glass=new Color32(7,22,25,228);
+    readonly Dictionary<Item,Button> tickets=new Dictionary<Item,Button>();
+    readonly Dictionary<Item,FiledCard> faces=new Dictionary<Item,FiledCard>();
+    RectTransform page;
+    Transform canvas;
+    GameManager gm;
+    CounterStock stock;
+    Item chosen;
+    TextMeshProUGUI wallet,health,heading,detail,due;
+    Button buy;
+    bool leaving;
+
+    public static void Mount(Transform canvas)
+    {
+        var old=canvas.Find("OpenSupply");
+        if(!CounterStock.Available){if(old)old.gameObject.SetActive(false);return;}
+        if(!old)
+        {
+            var key=UiSkin.CreateButton(canvas,"OpenSupply","补给机",Vector2.one,Vector2.one,
+                new Vector2(-394,-44),new Vector2(158,52),22);
+            BrassPlate.Fit(key,new Color32(24,60,59,255),Gold);
+            key.onClick.AddListener(()=>{
+                if(!CounterStock.Available || active || PauseMenu.IsOpen || DeckLedger.IsOpen || canvas.Find("TalentChoice"))return;
+                Show(canvas,null);
+            });
+        }
+        RefreshKey(canvas);
+    }
+
+    static void RefreshKey(Transform canvas)
+    {
+        var t=canvas.Find("OpenSupply");
+        if(!t)return;
+        t.gameObject.SetActive(true);
+        var b=t.GetComponent<Button>();
+        bool used=GameManager.Instance.supplyFloor>=CounterStock.Floor;
+        b.GetComponentInChildren<TextMeshProUGUI>().text=used?"已取货":"补给机";
+        b.interactable=!used;
+    }
+
+    public static bool Dismiss()
+    {
+        if(!active || !active.stock.vending)return false;
+        active.Close();
+        return true;
+    }
+
+    public static void Show(Transform parent,ShopController room)
+    {
+        var bg=UiSkin.CreatePanel(parent,"NightCounter",new Color(.01f,.04f,.05f,.16f));
+        bg.raycastTarget=true;
+        if(!room)
+        {
+            var backdrop=UiSkin.CreatePanel(bg.transform,"Lift",Color.white);
+            backdrop.sprite=UiSkin.LoadSprite("Art/shift_shaft");
+            backdrop.gameObject.AddComponent<FullBleedImage>();
+            UiSkin.CreatePanel(bg.transform,"Shade",new Color(.01f,.04f,.05f,.38f));
+        }
+        active=bg.gameObject.AddComponent<NightCounter>();
+        active.Build(parent,room);
+    }
+
+    void Build(Transform parent,ShopController room)
+    {
+        canvas=parent;
+        gm=GameManager.Instance;
+        stock=new CounterStock(gm,room);
+        page=Surface(transform,"Counter");
+        bool machine=stock.vending;
+        if(machine) Machine(); else Shop();
+        var market=Key(page,"CounterMarket","股市   M",machine?0:-207,machine?-414:415,machine?265:167,62,23);
+        BrassPlate.Fit(market,new Color32(17,63,61,255),Gold);
+        market.onClick.AddListener(()=>{if(!leaving && !PauseMenu.IsOpen)MarketPanel.Open(canvas);});
+        var button=Key(page,"CounterDeck","查看牌库",machine?-435:110,-414,222,62,23);
+        button.onClick.AddListener(()=>DeckLedger.Open(canvas,machine?"返回补给机":"返回商店"));
+        Key(page,"CounterBack",machine?"返回地图":"离开商店",machine?435:667,-414,220,62,23)
+            .onClick.AddListener(Close);
+        Refresh();
+        if(LivingLayer.Enabled)
+        {
+            var g=page.gameObject.AddComponent<CanvasGroup>();
+            g.alpha=0;
+            g.DOFade(1,.21f).SetLink(gameObject);
+        }
+    }
+
+    void Close()
+    {
+        if(leaving || DeckLedger.IsOpen || PauseMenu.IsOpen)return;
+        leaving=true;
+        if(!stock.vending){SceneManager.LoadScene("MapScene");return;}
+        RefreshKey(canvas);
+        gameObject.SetActive(false);
+        active=null;
+        Destroy(gameObject);
+    }
+
+    void Balance(float x,float y)
+    {
+        var p=Box(page,"Purse",x,y,541,89);
+        InstrumentFace.Add(p,InstrumentFace.Style.Readout,Green);
+        wallet=Label(p,"Wallet","",-121,1,242,48,27,Gold);
+        Plate(p,"Divide",9,0,1,42,Brass);
+        health=Label(p,"Vital","",129,1,222,48,24,Green);
+    }
+
+    void Shop()
+    {
+        Balance(-573,415);
+        var shelf=Box(page,"Display",353,0,922,957);
+        Afterglow.Behind(shelf,1510,1660);
+        Label(shelf,"ShopName","夜间小卖部",0,415,654,74,50,UiSkin.Ink).characterSpacing=10;
+        Rail(shelf,-335,412,158,Brass);
+        Rail(shelf,335,412,158,Brass);
+        Label(shelf,"Quote",Quote(),0,343,880,46,23,Gold);
+        for(int i=0;i<3;i++)
+        {
+            float x=(i-1)*300;
+            var spot=Box(shelf,"Light"+i,x,285,240,40);
+            Plate(spot,"Lamp",0,7,167,5,Brass);
+            Plate(spot,"Tube",0,3,121,4,Gold);
+            var glow=Plate(spot,"Beam",0,-60,310,210,new Color(1,.78f,.42f,.29f));
+            glow.sprite=CardMotes.SoftSprite();
+        }
+        int card=0,relic=0;
+        foreach(Item it in stock.items)
+        {
+            if(it.card!=null)
+            {
+                float x=(card-1)*300;
+                Card(shelf,it,x,101,1.36f,card);
+                Ticket(shelf,it,"Price"+card,x,-104,232,55);
+                card++;
+            }
+            else if(it.relic!=null)
+            {
+                float x=(stock.items.FindAll(v=>v.relic!=null).Count==1)?0:(relic==0?-224:224);
+                var b=Ticket(shelf,it,"Relic"+relic,x,-243,429,137);
+                var icon=Plate(b.transform,"Icon",-154,0,83,83,Color.white);
+                icon.sprite=UiSkin.LoadSprite("Art/Relics/"+it.relic.Id);
+                icon.preserveAspect=true;
+                Label(b.transform,"RelicName",it.Name,37,29,260,43,26,UiSkin.Ink);
+                var tag=b.GetComponentInChildren<TextMeshProUGUI>();
+                UiSkin.SetRect(tag.gameObject,Vector2.one*.5f,Vector2.one*.5f,new Vector2(37,-25),new Vector2(261,41));
+                relic++;
+            }
+            else Ticket(shelf,it,"Drink",32,-414,293,62);
+        }
+        if(relic==0)Label(shelf,"NoRelics","本班遗物已收齐",0,-245,680,68,24,Green);
+        Beam(shelf,-55,920);
+        Beam(shelf,-335,920);
+        Receipt(-505,-303,598,320);
+    }
+
+    void Beam(Transform parent,float y,float width)
+    {
+        Plate(parent,"Ledge",0,y,width,18,new Color32(59,38,25,255));
+        Plate(parent,"Lip",0,y+7,width,4,Gold);
+        Plate(parent,"Edge",0,y-7,width,2,Brass);
+        for(int s=-1;s<=1;s+=2)
+        {
+            var p=Plate(parent,"Stud",s*(width/2-14),y,7,7,Gold);
+            UiSkin.Circle(p,Gold);
+        }
+    }
+
+    void Machine()
+    {
+        var housing=Box(page,"Dispenser",0,0,1218,978);
+        InstrumentFace.Add(housing,InstrumentFace.Style.Readout,Gold);
+        Label(page,"Machine","B"+stock.floor.ToString("00")+"    /    夜班补给机",-289,419,517,60,37,Gold,TextAlignmentOptions.Left);
+        Balance(283,415);
+        Label(page,"Policy","本层限选一件    ·    "+Quote(),0,322,1098,48,23,Green);
+        Beam(page,280,1120);
+        int i=0;
+        foreach(Item it in stock.items)
+        {
+            float x=(i-(stock.items.Count-1)*.5f)*366;
+            var box=Plate(page,"Bay"+i,x,63,337,383,Glass);
+            UiSkin.Frame(box,new Color32(11,36,39,255),Brass,2,15);
+            box.raycastTarget=true;
+            var key=box.gameObject.AddComponent<Button>();
+            key.transition=Selectable.Transition.None;
+            key.navigation=new Navigation{mode=Navigation.Mode.None};
+            key.onClick.AddListener(()=>Select(it));
+            var glow=Plate(box.transform,"Lit",0,32,356,366,new Color(.26f,.84f,.76f,.27f));
+            glow.sprite=CardMotes.SoftSprite();
+            Plate(box.transform,"Tube",0,174,181,4,Green);
+            if(it.card!=null)Card(page,it,x,95,1.08f,i);
+            else
+            {
+                var obj=Plate(box.transform,"Item",0,74,160,152,Color.white);
+                if(it.relic!=null)
+                {
+                    obj.sprite=UiSkin.LoadSprite("Art/Relics/"+it.relic.Id);
+                    obj.preserveAspect=true;
+                }
+                else
+                {
+                    obj.color=Color.clear;
+                    Cup(obj.transform);
+                }
+                Label(box.transform,"Name",it.heal>0?"热饮   ·   生命 +"+it.heal:it.Name,0,-62,316,52,26,UiSkin.Ink);
+            }
+            Ticket(page,it,"BayPrice"+i,x,-71,273,63);
+            i++;
+        }
+        Beam(page,-149,1120);
+        Receipt(0,-267,1110,184);
+        for(int j=-8;j<=8;j++)if(Mathf.Abs(j)>=6)Plate(page,"Vent",j*28,-416,10,40,Brass).transform.localRotation=Quaternion.Euler(0,0,-22);
+    }
+
+    static void Cup(Transform p)
+    {
+        var handle=Plate(p,"Handle",49,-14,62,62,Gold);
+        UiSkin.Circle(handle,Gold);
+        UiSkin.Circle(Plate(p,"Hole",49,-14,46,46,Ink),Ink);
+        UiSkin.Frame(Plate(p,"Mug",-11,-14,113,88,Gold),new Color32(238,207,148,255),Brass,3,13);
+        Plate(p,"Stripe",-11,-11,110,24,new Color32(140,67,44,255));
+        Plate(p,"Rim",-11,26,119,9,UiSkin.Ink);
+        for(int i=-1;i<=1;i++)
+        {
+            var steam=Plate(p,"Steam",i*23-10,52,5,25,Green);
+            steam.transform.localRotation=Quaternion.Euler(0,0,-18);
+            if(LivingLayer.Enabled)steam.DOFade(.14f,.72f+i*.12f).SetLoops(-1,LoopType.Yoyo).SetLink(p.gameObject);
+        }
+    }
+
+    string Quote()=> "蛾粉 · 卡牌 "+MarketSystem.Signed(stock.delta)+"    /    矿脉 · 遗物 "+
+        MarketSystem.Signed(MarketSystem.Offset("ore"))+"    /    胶市 · 热饮 "+MarketSystem.Signed(MarketSystem.Offset("glue"));
+
+    void Card(Transform p,Item it,float x,float y,float scale,int index)
+    {
+        var c=FiledCard.Add(p,DeckNotes.Resolve(it.card),scale);
+        c.name="Stock"+index;
+        c.Face.anchoredPosition=new Vector2(x,y);
+        c.Button.onClick.AddListener(()=>Select(it));
+        c.focus=hot=>{
+            if(!LivingLayer.Enabled || it.sold)return;
+            c.Face.DOKill();
+            c.Face.DOAnchorPosY(hot?y+8:y,.12f).SetLink(c.gameObject);
+        };
+        faces[it]=c;
+    }
+
+    Button Ticket(Transform p,Item it,string name,float x,float y,float w,float h)
+    {
+        var b=Key(p,name,"",x,y,w,h,22);
+        b.onClick.AddListener(()=>Select(it));
+        tickets[it]=b;
+        return b;
+    }
+
+    void Receipt(float x,float y,float w,float h)
+    {
+        var plate=Box(page,"Register",x,y,w,h);
+        InstrumentFace.Add(plate,InstrumentFace.Style.Readout,Gold);
+        if(stock.vending)
+        {
+            heading=Label(plate,"ItemTitle","",-194,46,653,46,27,Gold,TextAlignmentOptions.Left);
+            detail=Label(plate,"Effect","",-194,-22,653,84,21,UiSkin.Ink,TextAlignmentOptions.Left);
+            due=Label(plate,"After","",335,45,366,40,21,Green);
+            buy=Key(plate,"Buy","",335,-29,333,65,23);
+        }
+        else
+        {
+            heading=Label(plate,"ItemTitle","",0,108,541,51,29,Gold);
+            detail=Label(plate,"Effect","",0,31,535,92,22,UiSkin.Ink);
+            due=Label(plate,"After","",0,-39,541,40,21,Green);
+            buy=Key(plate,"Buy","",0,-100,390,63,24);
+        }
+        UiSkin.StyleButton(buy,23,Gold,Gold,Ink);
+        buy.onClick.AddListener(Buy);
+        heading.text=stock.vending?"本层还可取货一次":"「还没到打烊的时候。」";
+        detail.text=stock.vending?"点选货格查看效果。离开后仍可回来，进入房间后换层。":"看中什么点一下，我把价钱算给你。\n遗物也可以先看，再决定要不要带走。";
+        due.text="可用补给点  "+gm.currentGold;
+    }
+
+    public static void RefreshMethod()
+    {
+        if(active && active.chosen!=null)active.Select(active.chosen);
+    }
+
+    public static MarketPanel.Order CurrentBill()
+    {
+        if(!active || active.leaving)return null;
+        var owner=active;
+        var it=owner.chosen;
+        return new MarketPanel.Order
+        {
+            back=owner.stock.vending?"返回补给机":"返回商店",
+            name=it?.Name,
+            price=it?.price??0,
+            refresh=()=>{
+                if(!owner)return;
+                if(owner.chosen!=null)owner.Select(owner.chosen,true);
+                else{owner.due.text="可用补给点  "+owner.gm.currentGold;owner.Refresh();}
+            }
+        };
+    }
+    bool RaiseCash=>chosen!=null && !stock.Closed && !chosen.sold &&
+        (chosen.heal<=0 || stock.Recovery(chosen)>0) && gm.currentGold<chosen.price && MarketPanel.LiquidCash>0;
+
+    void Select(Item item,bool refresh=false)
+    {
+        if(stock.Closed || leaving || !refresh && (DeckLedger.IsOpen || PauseMenu.IsOpen) || item.sold)return;
+        chosen=item;
+        heading.text=item.Name;
+        if(item.card!=null)
+        {
+            var def=DeckNotes.Resolve(item.card);
+            detail.text=CardLibrary.Describe(def)+"\n"+DeckNotes.Link(gm,def);
+        }
+        else if(item.relic!=null)
+        {
+            var method=StyleDef.Get(gm.style);
+            detail.text=item.relic.Desc+"\n"+(method!=null && method.Relic==item.relic.Id?
+                method.Name+" · "+method.Linked:item.relic.Note);
+        }
+        else detail.text="回复 "+stock.Recovery(item)+" 点生命  ·  "+gm.currentPlayerHp+" → "+(gm.currentPlayerHp+stock.Recovery(item))+
+            (stock.vending?"\n取走热饮后，本层其余货格将关闭。":"\n每次到访限购一杯");
+        string issue=stock.Problem(item);
+        due.color=issue==null?Green:Rust;
+        due.text=issue??("支付 "+item.price+" 点    ·    余 "+(gm.currentGold-item.price)+" 点");
+        Refresh();
+    }
+
+    void Refresh()
+    {
+        wallet.text="补给点  "+gm.currentGold;
+        health.text="生命  "+gm.currentPlayerHp+" / "+gm.playerMaxHp;
+        foreach(var pair in tickets)
+        {
+            var it=pair.Key;
+            bool available=stock.Problem(it)==null;
+            bool taken=it.sold || stock.Closed;
+            var b=pair.Value;
+            b.interactable=!taken;
+            b.GetComponent<BrassPlate>().Palette(chosen==it?new Color32(29,78,78,255):Ink,chosen==it?Green:Brass);
+            var label=b.transform.Find("Label").GetComponent<TextMeshProUGUI>();
+            label.text=it.sold?"已售出":stock.Closed?"已关闭":
+                it.heal>0 && !stock.vending?"热饮 +"+it.heal+"  ·  "+it.price+" 点":it.price+" 补给点";
+            label.color=taken?Grey:available?Gold:Rust;
+            if(faces.TryGetValue(it,out var c))
+            {
+                c.Button.interactable=!taken;
+                c.Pin(it==chosen);
+                c.GetComponent<CanvasGroup>().alpha=taken?.34f:1;
+            }
+        }
+        bool raise=RaiseCash;
+        buy.interactable=raise || chosen!=null && stock.Problem(chosen)==null;
+        if(raise)due.text="还差 "+(chosen.price-gm.currentGold)+" 点    ·    持仓可卖 "+MarketPanel.LiquidCash+" 点";
+        buy.GetComponentInChildren<TextMeshProUGUI>().text=stock.Closed?"本层已取货":
+            chosen==null?"请先选商品":raise?"去股市变现":"确认购买    "+chosen.price+" 点";
+    }
+
+    void Buy()
+    {
+        if(chosen==null || leaving || DeckLedger.IsOpen || PauseMenu.IsOpen)return;
+        if(RaiseCash){MarketPanel.Open(canvas);return;}
+        var item=chosen;
+        chosen=null;
+        bool ok=stock.Buy(item,out string message);
+        heading.text=ok?"交易完成":"未购买";
+        detail.text=message;
+        due.color=Green;
+        due.text="剩余补给点  "+gm.currentGold;
+        Refresh();
+        if(ok && BattleAudio.Instance)BattleAudio.Instance.Play(item.heal>0?"card_heal":"print",.78f);
+        if(ok && LivingLayer.Enabled)
+        {
+            var rt=heading.rectTransform;
+            rt.DOKill();
+            rt.localScale=Vector3.one*.86f;
+            rt.DOScale(1,.25f).SetEase(Ease.OutBack).SetLink(gameObject);
+        }
+    }
+}

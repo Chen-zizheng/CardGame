@@ -25,6 +25,9 @@ public class GameManager : MonoBehaviour
     public int playerMaxHp;
     public int currentPlayerHp;
     [Header("【玩家资源】")]
+    public CardCombat.Discipline style;
+    public Spillway water=new Spillway();
+    public int supplyFloor;  // 仅记录本局最近取货的楼层。
     public int currentGold = 100; // 初始给100块钱启动资金
 
     [Header("【本局战绩（每开一局清零）】")]
@@ -139,7 +142,8 @@ public class GameManager : MonoBehaviour
     /// <summary>还有几条本能没长出来（开局自带 1 条，之后 3/6/9 层各一条）。</summary>
     public int PendingTalents()
     {
-        int earned = 1 + TalentLibrary.SlotsForStage(currentStageIndex);
+        int depth = MapManager.Instance != null ? MapManager.Instance.VisitedDepth : 0;
+        int earned = 1 + TalentLibrary.SlotsForStage(depth);
         int taken = talents != null ? talents.Count : 0;
         return Mathf.Max(0, earned - taken);
     }
@@ -163,6 +167,9 @@ public class GameManager : MonoBehaviour
         playerMaxHp = currentCharacter.maxHp;
         currentPlayerHp = playerMaxHp;
         currentGold = 100;
+        water=new Spillway();
+        supplyFloor = 0;
+        style = CardCombat.Discipline.None;
 
         if (relics == null) relics = new List<string>();
         relics.Clear();

@@ -7,7 +7,7 @@ namespace CardCombat
     /// 实时时间轴战斗的纯逻辑核心。零 UnityEngine 依赖，可以在命令行里跑十万局。
     /// 时间单位是"格"（tick），谁在什么真实时间推进格子由外层决定，这里完全不知道。
     /// </summary>
-    public sealed class CombatSim
+    public sealed partial class CombatSim
     {
         private readonly CombatConfig _cfg;
         private readonly EnemyTemplate _enemy;
@@ -25,6 +25,9 @@ namespace CardCombat
         private int _pendingBreathe;
         private bool _stopwatchUsed;
         private bool _readUsed;
+        private bool _maskUsed;
+        public bool EchoReady { get; private set; }
+        public bool SprintReady { get; private set; }
 
         public CombatSim(CombatConfig cfg, IList<string> deckIds, EnemyTemplate enemy, IRandom rng)
         {
@@ -39,23 +42,6 @@ namespace CardCombat
             Energy = _cfg.StartEnergy;
             Tick = 0;
 
-            // 防毒面具：开场自带 5 点格挡，盖住前 3 格。它不花灵能、不占手牌，
-            // 所以结算成一条"开局就摆好的格挡动作"，走的还是同一套覆盖判定。
-            if (RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagMask))
-            {
-                _acts.Add(new Act
-                {
-                    Id = ++_seq,
-                    Owner = ActOwner.Player,
-                    CardId = null,
-                    Name = "防毒面具",
-                    Kind = CardKind.Guard,
-                    Block = 5,
-                    Start = 0,
-                    End = 2
-                });
-            }
-
             if (deckIds != null)
             {
                 for (int i = 0; i < deckIds.Count; i++)
@@ -68,6 +54,112 @@ namespace CardCombat
             Shuffle(_drawPile);
             for (int i = 0; i < _cfg.StartHand; i++) DrawOne();
             PlanEnemy();
+        }
+
+        // 只预测已宣告的下一击。在副本里结算已排的牌、被动和首领换招，
+        // 不消耗本局的抽牌随机数。预测期间不会打出新抽到的牌。
+        private CombatSim(CombatSim source)
+        {
+            _cfg = source._cfg;
+            _enemy = source._enemy;
+            _rng = source._rng is SeededRandom seeded ? seeded.Copy() : new SeededRandom(1);
+            Tick = source.Tick;
+            PlayerHp = source.PlayerHp;
+            PlayerMaxHp = source.PlayerMaxHp;
+            EnemyHp = source.EnemyHp;
+            EnemyMaxHp = source.EnemyMaxHp;
+            Energy = source.Energy;
+            Gauge = source.Gauge;
+            Phase2 = source.Phase2;
+            StatCardsPlayed = source.StatCardsPlayed;
+            _seq = source._seq;
+            _moveIndex = source._moveIndex;
+            _lastEnemyEnd = source._lastEnemyEnd;
+            _pendingBreathe = source._pendingBreathe;
+            _stopwatchUsed = source._stopwatchUsed;
+            _maskUsed = source._maskUsed;
+            _readUsed = source._readUsed;
+            EchoReady = source.EchoReady;
+            SprintReady = source.SprintReady;
+            StyleUses=source.StyleUses;
+            RecoveryGrade=source.RecoveryGrade;recoveryBlocked=source.recoveryBlocked;
+            Primed=source.Primed;
+            CopyTime(source);
+            CopyEncounter(source);
+            _hand.AddRange(source._hand);
+            _drawPile.AddRange(source._drawPile);
+            _discardPile.AddRange(source._discardPile);
+            foreach (Act act in source._acts)
+                if (!act.Resolved && !act.Cancelled) _acts.Add(act.Copy());
+        }
+
+        // 仅用于失联演练，不向主战局写回任何状态。
+        public CombatSim PracticeCopy()
+        {
+            var copy = new CombatSim(this);
+            copy.Outcome = Outcome;
+            copy.StatDamageBlocked = StatDamageBlocked;
+            copy.StatDamageDealt = StatDamageDealt;
+            copy.StatInterrupts = StatInterrupts;
+            copy.StatPassiveHeal = StatPassiveHeal;
+            return copy;
+        }
+
+        public struct Forecast
+        {
+            public int Hit, Blocked, Hurt, Heal, Strikes;
+            public bool Interrupted, NoHit;
+            public CombatOutcome Outcome;
+            public int RemainingHp, ThroughTick, FieldLoss, SelfLoss;
+            public string Cause, StyleNote;
+        }
+
+        public Forecast Preview(int handIndex)
+        {
+            var copy = new CombatSim(this);
+            var result = new Forecast { NoHit = true };
+            Act incoming = copy._acts.Find(a => a.Owner == ActOwner.Enemy);
+            if (incoming == null || !copy.TryPlay(handIndex, out _)) return result;
+            int playedId = copy._seq > _seq ? copy._seq : -1;
+            var played=playedId<0?null:copy._acts[copy._acts.Count-1];
+            while (!copy.IsOver && !incoming.Resolved && copy.Tick < incoming.End) copy.Step();
+            result.Hit = incoming.End;
+            result.Strikes = incoming.LastPress == playedId ? incoming.Strikes : 0;
+            result.NoHit = !incoming.Resolved;
+            result.Interrupted = incoming.Cancelled;
+            result.Blocked = copy.StatDamageBlocked;
+            foreach (var e in copy._events)
+            {
+                if (e.Kind == CombatEventKind.PlayerHurt && e.Owner == ActOwner.Enemy) result.Hurt += e.Amount;
+                if (e.Kind == CombatEventKind.Healed && e.Tick == incoming.End &&
+                    e.Label == "被动·格挡回血") result.Heal += e.Amount;
+            }
+            // 先保留原本「下一次敌招」的预测，再推到已排队的动作结束。
+            // 多段、地形、自伤、同格先后顺序都交给真实结算处理。
+            int end = copy.PlayerEnd();
+            while (!copy.IsOver && copy.Tick < end) copy.Step();
+            result.StyleNote=played?.StyleNote;
+            result.ThroughTick = copy.Tick;
+            result.Outcome = copy.Outcome;
+            result.RemainingHp = copy.PlayerHp;
+            foreach (var e in copy._events)
+            {
+                if (e.Kind != CombatEventKind.PlayerHurt) continue;
+                result.Cause = e.Label;
+                if (e.Owner != ActOwner.Player) continue;
+                if (e.Label == "感染" || e.Label == "鳞粉") result.FieldLoss += e.Amount;
+                else result.SelfLoss += e.Amount;
+            }
+            return result;
+        }
+
+        // 警戒只检查紧接着的一格。显式单步和解除停表后不重复拦截同一格。
+        public bool LethalNextTick()
+        {
+            if (IsOver) return false;
+            var copy = new CombatSim(this);
+            copy.Step();
+            return copy.Outcome == CombatOutcome.Lose;
         }
 
         public CombatConfig Config { get { return _cfg; } }
@@ -86,6 +178,7 @@ namespace CardCombat
         {
             get
             {
+                if (_cfg.Passive == PassiveId.DissectorTempo) return 0;
                 int max = _cfg.GaugeMax;
                 if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagStock)) max += TalentLibrary.StockBonus;
                 return max;
@@ -100,7 +193,7 @@ namespace CardCombat
         public List<Act> Acts { get { return _acts; } }
         public int DrawPileCount { get { return _drawPile.Count; } }
         public int DiscardPileCount { get { return _discardPile.Count; } }
-        public int TotalCards { get { return _drawPile.Count + _hand.Count + _discardPile.Count; } }
+        public int TotalCards { get { return _drawPile.Count + _hand.Count + _discardPile.Count + _queuedCards; } }
 
         // 本场累计（结算屏要的"这一局你干了什么"）。只加不减，随战斗结束被 GameManager 取走。
         public int StatCardsPlayed { get; private set; }
@@ -110,6 +203,14 @@ namespace CardCombat
         public int StatDamageDealt { get; private set; }
         public int StatDamageBlocked { get; private set; }
         public int StatInterrupts { get; private set; }
+        // Lock at the first qualifying resolution, including a lethal hit.
+        public int RecoveryGrade {get;private set;}
+        public int RecoveryBlocked=>recoveryBlocked;
+        int recoveryBlocked;
+        void InspectHit(int amount)
+        {
+            if(RecoveryGrade==0 && amount>=16)RecoveryGrade=-1;
+        }
         public bool IsOver { get { return Outcome != CombatOutcome.None; } }
 
         /// <summary>
@@ -136,7 +237,7 @@ namespace CardCombat
             for (int i = 0; i < _acts.Count; i++)
             {
                 Act a = _acts[i];
-                if (a.Owner == ActOwner.Player && a.End > end) end = a.End;
+                if (a.Owner == ActOwner.Player && !a.Cancelled && a.End > end) end = a.End;
             }
             return end;
         }
@@ -150,15 +251,36 @@ namespace CardCombat
         // 与出牌共享同一套占格修正。悬停预览绝不消耗秒表。
         private bool UseStopwatch(CardDef def)
         {
-            return !_stopwatchUsed && def.Duration > 1 && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagStopwatch);
+            return !_stopwatchUsed && def.Duration > 1 && def.Kind == CardKind.Attack && def.HitsPerTick == 0 && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagStopwatch);
         }
 
         public int EffectiveDuration(CardDef def)
         {
+            if (def.Instant) return 0;
             int length = Math.Max(1, def.Duration);
+            if (UseBoost(def)) length--;
             if (UseStopwatch(def)) length--;
             if (def.Kind == CardKind.Guard && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagBrace)) length++;
             return length;
+        }
+
+        public int EffectiveBlock(CardDef def)
+        {
+            return def.Block + (def.Kind == CardKind.Guard &&
+                RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagGloves) ? 2 : 0);
+        }
+
+        public int EffectiveDamage(CardDef def)
+        {
+            if (def.Kind != CardKind.Attack) return def.Damage;
+            int extra = EffectiveDuration(def) == 1 && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagLight)
+                ? TalentLibrary.LightBonus : 0;
+            if (def.HitsPerTick > 0)
+            {
+                if (RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagNeon)) extra++;
+                if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagMulti)) extra += TalentLibrary.MultiBonus;
+            }
+            return def.Damage + extra;
         }
 
         public bool CanPlay(int handIndex, out string reason)
@@ -169,6 +291,11 @@ namespace CardCombat
             CardDef def = _hand[handIndex];
             int need = EffectiveCost(def);
             if (need > Energy) { reason = "灵能不足（需要 " + need + "，现有 " + Energy + "）"; return false; }
+            if (def.Instant)
+            {
+                reason = TimeRestriction(def);
+                return reason == null;
+            }
             if (NextSlot() > Tick + 7) { reason = "时间轴排满了"; return false; }
             return true;
         }
@@ -180,44 +307,15 @@ namespace CardCombat
             _hand.RemoveAt(handIndex);
             int cost = EffectiveCost(def);
             Energy -= cost;
-            if (cost == 0 && def.Cost > 0) _readUsed = true;
+            bool usedRead = cost == 0 && def.Cost > 0;
+            if (usedRead) _readUsed = true;
 
-            int start = NextSlot();
-            Act act = new Act
-            {
-                Id = ++_seq,
-                Owner = ActOwner.Player,
-                CardId = def.Id,
-                Name = def.Name,
-                Start = start,
-                End = start + EffectiveDuration(def) - 1,
-                Damage = def.Damage,
-                Block = def.Block,
-                Heal = def.Heal,
-                Draw = def.Draw,
-                SelfDamage = def.SelfDamage,
-                Kind = def.Kind,
-                HitsPerTick = def.HitsPerTick,
-                EnergyGain = def.EnergyGain,
-                Cost = def.Cost,
-                GaugeDamagePercent = def.GaugeDamagePercent,
-                ConsumeGauge = def.ConsumeGauge,
-                GaugeGainMul = def.GaugeGainMul
-            };
-            // 橡胶手套：格挡牌整体加厚。加在 act 上而不是牌面上，
-            // 这样卡面文案不用分"有遗物/没遗物"两套。
-            if (act.Kind == CardKind.Guard && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagGloves))
-                act.Block += 2;
-
-            if (UseStopwatch(def)) _stopwatchUsed = true;
-
-            // 本能·轻装（解剖师）：只占 1 格的攻击牌贴身更快，伤害 +2
-            if (act.Kind == CardKind.Attack && def.Duration <= 1
-                && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagLight))
-                act.Damage += TalentLibrary.LightBonus;
-
-            _acts.Add(act);
+            int start = def.Instant ? Tick : NextSlot();
+            Act act = def.Instant ? null : QueueAction(def, start, cost);
+            if (act != null) act.UsedRead = usedRead;
+            bool shortCard = act != null && act.End - act.Start == (act.Rift > 0 ? 1 : 0);
             StatCardsPlayed++;
+            if (def.Instant){PlayTime(def);Prime(Discipline.Chime);}
 
             // 本能·节拍：出牌就攒一点回收值，清道夫的弹药从"挡得住"变成"动得多"。
             if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagTempo) && GaugeMax > 0 && Gauge < GaugeMax)
@@ -226,18 +324,24 @@ namespace CardCombat
                 Push(CombatEventKind.Reclaimed, ActOwner.Player, start, 1, "本能·节拍");
             }
 
-            // 本能·疾走（解剖师）：1 格的牌不占地方，落地就攒一点回收
-            if (def.Duration <= 1 && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagSprint)
-                && GaugeMax > 0 && Gauge < GaugeMax)
+            if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagSprint))
             {
-                Gauge++;
-                Push(CombatEventKind.Reclaimed, ActOwner.Player, start, 1, "本能·疾走");
+                bool proc = shortCard && SprintReady;
+                SprintReady = shortCard && !SprintReady;
+                if (proc && PlayerHp < PlayerMaxHp)
+                {
+                    int heal = Math.Min(TalentLibrary.SprintHeal, PlayerMaxHp - PlayerHp);
+                    PlayerHp += heal;
+                    StatPassiveHeal += heal;
+                    Push(CombatEventKind.Healed, ActOwner.Player, start, heal, "本能·疾走");
+                }
             }
 
             // 解剖师被动：靠"小动作"换节奏。只占 1 格、且真的花了灵能的牌，落地当下就回 1 点。
-            if (_cfg.Passive == PassiveId.DissectorTempo && def.Duration <= 1 && def.Cost >= 1 && Energy < EnergyCap)
+            if (_cfg.Passive == PassiveId.DissectorTempo && shortCard && cost >= 1 && Energy < EnergyCap)
             {
                 Energy++;
+                act.Refund--;
                 Push(CombatEventKind.Drawn, ActOwner.Player, start, Energy, "被动·回灵能");
             }
 
@@ -253,9 +357,41 @@ namespace CardCombat
                 StatPassiveHeal += heal;
                 Push(CombatEventKind.Healed, ActOwner.Player, start, heal, "被动·回收");
             }
-            _discardPile.Add(def);
-            Push(CombatEventKind.Played, ActOwner.Player, act.End, def.Cost, def.Name);
+            Push(CombatEventKind.Played, ActOwner.Player, act == null ? Tick : act.End, cost, def.Name);
             return true;
+        }
+
+        private Act QueueAction(CardDef def, int start, int cost)
+        {
+            Act act = new Act
+            {
+                Id = ++_seq,
+                Owner = ActOwner.Player,
+                CardId = def.Id,
+                Name = def.Name,
+                Start = start,
+                End = start + EffectiveDuration(def) - 1,
+                Damage = EffectiveDamage(def),
+                Block = EffectiveBlock(def),
+                Heal = def.Heal,
+                Draw = def.Draw,
+                SelfDamage = def.SelfDamage,
+                Kind = def.Kind,
+                HitsPerTick = def.HitsPerTick,
+                EnergyGain = def.EnergyGain,
+                Cost = cost, Refund = cost,
+                UsedWatch = UseStopwatch(def), UsedBoost = UseBoost(def),
+                GaugeDamagePercent = def.GaugeDamagePercent,
+                ConsumeGauge = def.ConsumeGauge,
+                GaugeGainMul = def.GaugeGainMul
+            };
+            act.Rift = RiftTick(start, act.End - start + 1);
+            if (act.Rift > 0) act.End++;
+            if (act.UsedWatch) _stopwatchUsed = true;
+            if (act.UsedBoost) OverclockLeft--;
+            _acts.Add(act);
+            _queuedCards++;
+            return act;
         }
 
         /// <summary>推进一格。这是整个游戏唯一的时间入口。</summary>
@@ -264,7 +400,9 @@ namespace CardCombat
             if (IsOver) return;
             Tick++;
 
-            if (_cfg.EnergyEveryTicks > 0 && Tick % _cfg.EnergyEveryTicks == 0 && Energy < EnergyCap)
+            StartActions();
+            if (RecoveryLock > 0) RecoveryLock--;
+            else if (_cfg.EnergyEveryTicks > 0 && Tick % _cfg.EnergyEveryTicks == 0 && Energy < EnergyCap)
                 Energy++;
 
             if (_cfg.DrawEveryTicks > 0 && Tick % _cfg.DrawEveryTicks == 0 && _hand.Count < _cfg.HandCap)
@@ -323,6 +461,8 @@ namespace CardCombat
                     {
                         a.Cancelled = true;
                         StatInterrupts++;
+                        if(RecoveryGrade==0)RecoveryGrade=1;
+                        OnEnemyResolved(0, a);
                         Push(CombatEventKind.Interrupted, ActOwner.Enemy, tick, 0, a.Name);
 
                         // 本能·精准卸力：打断本身就是伤害来源，把"纯防守"变成换血手段。
@@ -342,14 +482,27 @@ namespace CardCombat
                 }
 
                 int block = 0;
+                bool repulse = false;
                 for (int j = 0; j < _acts.Count; j++)
                 {
                     Act g = _acts[j];
-                    if (g.Owner == ActOwner.Player && g.Kind == CardKind.Guard && g.Covers(tick)) block += g.Block;
+                    if (g.Owner == ActOwner.Player && g.Block > 0 && g.Covers(tick))
+                    {
+                        block += g.Block;
+                        repulse |= CardLibrary.BaseId(g.CardId) == CardLibrary.Repulse;
+                    }
                 }
 
                 int damage = Math.Max(0, a.Damage - block);
-                if (block > 0) Push(CombatEventKind.Blocked, ActOwner.Player, tick, block, a.Name);
+                if (block > 0) Push(CombatEventKind.Blocked, ActOwner.Player, tick, Math.Min(block, a.Damage), a.Name);
+                if (!_maskUsed && damage > 0 && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagMask))
+                {
+                    _maskUsed = true;
+                    int saved = Math.Min(5, damage);
+                    damage -= saved;
+                    StatDamageBlocked += saved;
+                    Push(CombatEventKind.Blocked, ActOwner.Player, tick, saved, "防毒面具");
+                }
 
                 // 拖把桶：格挡有富余（盾比这一招还厚），富余那一格换 1 点灵能。
                 // 和回收值互斥——攒弹药是"吃下伤害"，拖把桶是"根本不用吃"。
@@ -362,6 +515,10 @@ namespace CardCombat
                 // 回收：挡下来的那一部分（不是举起来的盾）才存得进弹药库。
                 int absorbed = Math.Min(block, a.Damage);
                 StatDamageBlocked += absorbed;
+                recoveryBlocked+=absorbed;
+                if(RecoveryGrade==0 && recoveryBlocked>=8)RecoveryGrade=1;
+                OnEnemyResolved(absorbed, a);
+                if(absorbed>0 && absorbed*2>=a.Damage)Prime(Discipline.Riposte);
                 if (absorbed > 0 && GaugeMax > 0)
                 {
                     float mul = 1f;
@@ -396,6 +553,13 @@ namespace CardCombat
                     Push(CombatEventKind.PlayerHurt, ActOwner.Enemy, tick, damage, a.Name);
                 }
 
+                if (repulse && absorbed >= 2 && PlayerHp > 0)
+                {
+                    EnemyHp = Math.Max(0, EnemyHp - absorbed / 2);
+                    Push(CombatEventKind.EnemyHurt, ActOwner.Player, tick, absorbed / 2, "反冲盾");
+                    if (EnemyHp == 0) { Outcome = CombatOutcome.Win; return; }
+                }
+
                 // 本能·回击：这一招被完整挡住（盾比它厚），就反手打一下。
                 if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagCounter) && PlayerHp > 0
                     && a.Damage > 0 && block >= a.Damage)
@@ -422,17 +586,29 @@ namespace CardCombat
                 if (a.Owner != ActOwner.Player || a.Resolved || a.Cancelled) continue;
 
                 bool multi = a.HitsPerTick > 0;
-                bool hitNow = multi && a.Covers(tick);
+                bool hitNow = multi && a.Covers(tick) && tick != a.Rift;
                 bool atEnd = a.End == tick;
                 if (!hitNow && !atEnd) continue;
 
+                // 真正命中时才让视图出手，排队、回拨、裂隙跳过的格子不挥空。
+                if (a.Kind == CardKind.Attack || atEnd && (a.Kind == CardKind.Heal || a.Kind == CardKind.Draw))
+                    Push(CombatEventKind.Resolved, ActOwner.Player, tick, (int)a.Kind, a.CardId);
+
                 // 多段牌：每覆盖一格就打一次，最后一格再补治疗/抽牌/自伤/回灵能。
                 int hitDamage = a.Damage;
-                if (multi && RelicLibrary.Has(_cfg.Relics, RelicLibrary.FlagNeon)) hitDamage += 1;
-                if (multi && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagMulti)) hitDamage += TalentLibrary.MultiBonus;
+                if (atEnd && a.Kind == CardKind.Attack)
+                    hitDamage += StrikeBonus(tick) + ResolveStyle(a);
+                // 抽牌可能在攻击排队后结算。只在攻击首段实际命中时消耗。
+                if (EchoReady && a.Kind == CardKind.Attack && a.Damage > 0 && (!multi || tick == a.Start + (a.Rift == a.Start ? 1 : 0)))
+                {
+                    hitDamage += TalentLibrary.EchoBonus;
+                    EchoReady = false;
+                }
 
                 if (multi && hitNow && a.Damage > 0)
                 {
+                    InspectHit(hitDamage);
+                    a.HitTotal += hitDamage;
                     EnemyHp = Math.Max(0, EnemyHp - hitDamage);
                     Push(CombatEventKind.EnemyHurt, ActOwner.Player, tick, hitDamage, a.Name);
                     if (EnemyHp <= 0)
@@ -449,12 +625,16 @@ namespace CardCombat
                 if (!multi)
                 {
                     // 回收流派：伤害 = 牌面 + 回收值换算，清运清空弹药、废料铲保留。
-                    int dmg = a.Damage;
+                    int dmg = hitDamage;
+                    if (CardLibrary.BaseId(a.CardId) == CardLibrary.Rupture)
+                        dmg += Marks * 5;
                     if (a.GaugeDamagePercent > 0 && Gauge > 0)
                     {
                         dmg += Gauge * a.GaugeDamagePercent / 100;
                         if (a.ConsumeGauge) Gauge = 0;
                     }
+                    InspectHit(dmg);
+                    a.HitTotal = dmg;
                     if (dmg > 0)
                     {
                         EnemyHp = Math.Max(0, EnemyHp - dmg);
@@ -467,6 +647,19 @@ namespace CardCombat
                     }
                 }
 
+                FinishStrike(a);
+                DrawForChain(a);
+                if (InFacility)
+                {
+                    if (a.Kind == CardKind.Attack && a.HitTotal > 0)
+                    {
+                        PressAttack(a.Id);
+                        _recordedName = a.Name;
+                        _recordedDamage = a.HitTotal;
+                    }
+                    ResolveCell(a);
+                    if (IsOver) return;
+                }
                 if (a.EnergyGain > 0)
                 {
                     int before = Energy;
@@ -483,16 +676,10 @@ namespace CardCombat
 
                 if (a.Draw > 0)
                 {
+                    int before = _hand.Count;
                     for (int k = 0; k < a.Draw && _hand.Count < _cfg.HandCap; k++) DrawOne();
-
-                    // 本能·余韵（解剖师）：抽牌本身就是她的资源，抽一次攒一次
-                    if (TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagEcho) && GaugeMax > 0 && Gauge < GaugeMax)
-                    {
-                        int before = Gauge;
-                        Gauge = System.Math.Min(GaugeMax, Gauge + TalentLibrary.EchoGain);
-                        if (Gauge > before)
-                            Push(CombatEventKind.Reclaimed, ActOwner.Player, tick, Gauge - before, "本能·余韵");
-                    }
+                    if (_hand.Count > before && TalentLibrary.Has(_cfg.Talents, TalentLibrary.FlagEcho))
+                        EchoReady = true;
                 }
 
                 if (a.SelfDamage > 0)
@@ -507,9 +694,15 @@ namespace CardCombat
                 }
             }
 
+            CheckPhase(tick);
+        }
+
+        private void CheckPhase(int tick)
+        {
             if (!Phase2 && EnemyHp <= EnemyMaxHp * _enemy.Phase2AtPercent / 100)
             {
                 Phase2 = true;
+                if (Divided) RearHp = EnemyHp / 2;
                 int breathe = _enemy.Phase2Breathe;
                 bool pushed = false;
                 if (breathe > 0)
@@ -550,7 +743,7 @@ namespace CardCombat
             _pendingBreathe = 0;
             int earliest = _lastEnemyEnd + move.Gap + 1;
             if (start < earliest) start = earliest;
-            _acts.Add(new Act
+            var planned = new Act
             {
                 Id = ++_seq,
                 Owner = ActOwner.Enemy,
@@ -561,9 +754,11 @@ namespace CardCombat
                 Damage = move.Damage + (Phase2 ? _enemy.Phase2BonusDamage : 0),
                 Kind = CardKind.Attack,
                 Armor = move.Armor
-            });
-            _lastEnemyEnd = start + Math.Max(1, move.Duration) - 1;
-            Push(CombatEventKind.Announced, ActOwner.Enemy, start, move.Damage, move.Name);
+            };
+            AdaptMove(planned);
+            _acts.Add(planned);
+            _lastEnemyEnd = planned.End;
+            Push(CombatEventKind.Announced, ActOwner.Enemy, planned.Start, planned.Damage, planned.Name);
         }
 
         private void DrawOne()
@@ -599,7 +794,10 @@ namespace CardCombat
             // 伤害统计只从这一处累加：所有来源（牌、回收换算、精准卸力、回击）都走同一个出口，
             // 散在各处加会漏掉后来新加的效果。
             if (kind == CombatEventKind.EnemyHurt && owner == ActOwner.Player && amount > 0)
+            {
                 StatDamageDealt += amount;
+                if (RearHp > EnemyHp) RearHp = EnemyHp;
+            }
 
             _events.Add(new CombatEvent
             {

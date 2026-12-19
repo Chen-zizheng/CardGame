@@ -80,6 +80,7 @@ public static class UiSkin
     public static void Frame(Image img, Color fill, Color border, int borderPx = 2, int radius = 12)
     {
         if (img == null) return;
+        if (img.TryGetComponent<BrassPlate>(out var plate)) { plate.Palette(fill,border); return; }
         Sprite sprite = FrameSprite(fill, border, borderPx, radius);
         if (sprite == null) { img.color = fill; return; }
         img.sprite = sprite;
@@ -156,17 +157,10 @@ public static class UiSkin
         Color b = border.HasValue ? border.Value : new Color(Mint.r, Mint.g, Mint.b, 0.55f);
         Color l = labelColor.HasValue ? labelColor.Value : Ink;
 
-        Frame(btn.GetComponent<Image>(), f, b, 2, 12);
-
-        ColorBlock cb = btn.colors;
-        cb.normalColor = Color.white;
-        cb.highlightedColor = new Color(1.35f, 1.35f, 1.35f, 1f);
-        cb.pressedColor = new Color(0.75f, 0.80f, 0.80f, 1f);
-        cb.selectedColor = Color.white;
-        cb.disabledColor = new Color(0.45f, 0.45f, 0.45f, 0.5f);
-        cb.colorMultiplier = 1f;
-        cb.fadeDuration = 0.08f;
-        btn.colors = cb;
+        if (!fill.HasValue) f = new Color32(16,43,47,255);
+        if (!border.HasValue) b = new Color32(181,153,103,255);
+        if (l.grayscale < .35f && f.grayscale > .6f) { f=new Color32(239,195,123,255); b=new Color32(255,230,174,255); }
+        BrassPlate.Fit(btn,f,b);
 
         TextMeshProUGUI label = btn.GetComponentInChildren<TextMeshProUGUI>();
         if (label == null) return;

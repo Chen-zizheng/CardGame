@@ -24,11 +24,11 @@ public class EventPanel : MonoBehaviour
 
     // 面板高度按"量出来的正文高度 + 选项条数"算，不留猜出来的空白，
     // 也不会再出现正文压到按钮上（之前正文写死 130，长一点就溢出到第一项里）
-    private const float ButtonH = 92f;
-    private const float ButtonGap = 12f;
-    private const float BodyTop = 140f;
-    private const float BodyWidth = 980f;
-    private const float BodyGap = 30f;
+    private const float ButtonH = 106f;
+    private const float ButtonGap = 5f;
+    private const float BodyTop = 160f;
+    private const float BodyWidth = 738f;
+    private const float BodyGap = 46f;
     private const float BodyMinH = 70f;
     private const float BodyMaxH = 260f;
     private const float BottomPad = 40f;
@@ -57,10 +57,10 @@ public class EventPanel : MonoBehaviour
 
         float listTop = BodyTop + bh + BodyGap;
         _choiceRoot.anchoredPosition = new Vector2(0f, -listTop);
-        _choiceRoot.sizeDelta = new Vector2(940f, ListHeight(def));
+        _choiceRoot.sizeDelta = new Vector2(748f, ListHeight(def));
 
-        _panel.sizeDelta = new Vector2(1180f, listTop + ListHeight(def) + BottomPad);
-        _panel.anchoredPosition = Vector2.zero;
+        _panel.sizeDelta = new Vector2(840f, listTop + ListHeight(def) + BottomPad);
+        _panel.anchoredPosition = new Vector2(414,0);
     }
 
     /// <summary>点击事件格时调。onClosed 会在玩家读完结果、关掉面板之后执行。</summary>
@@ -102,50 +102,25 @@ public class EventPanel : MonoBehaviour
 
     private void Build(RectTransform root, EventDef def)
     {
-        // 压到几乎全黑：事件是"停一下"的时刻，底下的地图不该抢注意力
-        Image scrim = root.gameObject.AddComponent<Image>();
-        scrim.color = new Color(0.016f, 0.016f, 0.024f, 0.94f);
-        scrim.raycastTarget = true;
-
-        GameObject panelObj = new GameObject("Panel", typeof(RectTransform), typeof(Image));
-        panelObj.transform.SetParent(root, false);
-        _panel = panelObj.GetComponent<RectTransform>();
-        _panel.anchorMin = new Vector2(0.5f, 0.5f);
-        _panel.anchorMax = new Vector2(0.5f, 0.5f);
-        _panel.pivot = new Vector2(0.5f, 0.5f);
-        _panel.sizeDelta = new Vector2(1180f, BodyTop + BodyMinH + BodyGap + ListHeight(def) + BottomPad);
-        _panel.anchoredPosition = Vector2.zero;
-        UiSkin.Frame(panelObj.GetComponent<Image>(),
-            new Color(0.046f, 0.050f, 0.076f, 0.99f), new Color(0.72f, 0.90f, 0.86f, 0.30f), 2, 18);
-
-        // 左上角那枚 ? 字形，和地图节点上的是同一张图
-        GameObject iconObj = new GameObject("Glyph", typeof(RectTransform), typeof(Image));
-        iconObj.transform.SetParent(_panel, false);
-        RectTransform ir = iconObj.GetComponent<RectTransform>();
-        ir.anchorMin = new Vector2(0f, 1f);
-        ir.anchorMax = new Vector2(0f, 1f);
-        ir.pivot = new Vector2(0f, 1f);
-        ir.sizeDelta = new Vector2(46f, 46f);
-        ir.anchoredPosition = new Vector2(30f, -26f);
-        Image icon = iconObj.GetComponent<Image>();
-        icon.raycastTarget = false;
-        icon.preserveAspect = true;
-        Sprite glyphSprite = UiSkin.MapGlyph("m_event");
-        if (glyphSprite != null) icon.sprite = glyphSprite;
-        icon.color = new Color(0.72f, 0.90f, 0.86f, 0.85f);
-
-        UiSkin.CreateText(_panel, "Kicker", def.Kicker, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -32f), new Vector2(1000f, 24f), 15f, new Color(0.72f, 0.90f, 0.86f, 0.72f));
-
-        UiSkin.CreateText(_panel, "Title", def.Title, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -66f), new Vector2(1000f, 56f), 40f, new Color(0.953f, 0.937f, 0.902f, 1f));
-
-        // 正文：左对齐、行距放宽，读起来像一段叙述而不是说明书
+        string art;
+        switch(def.Id){
+            case EventLibrary.Lamp: case EventLibrary.Roster: case EventLibrary.Stash: art="lounge";break;
+            case EventLibrary.Shelf: case EventLibrary.Specimen: case EventLibrary.Molt:
+            case EventLibrary.Table: case EventLibrary.Hatch: art="specimens";break;
+            case EventLibrary.Drain:case EventLibrary.Echo:art="echoes";break;
+            default:art="records";break;
+        }
+        StoryChoice.Scene(root,art,def.Id==EventLibrary.Lamp);
+        _panel=StoryChoice.Group(root,"Story",414,0,840,720);
+        var tl=Vector2.up;
+        var gold=new Color32(249,202,130,255);
+        UiSkin.CreateText(_panel,"Kicker",def.Kicker,tl,tl,new Vector2(50,0),new Vector2(735,38),22,gold,TextAlignmentOptions.Left);
+        UiSkin.CreateText(_panel,"Title",def.Title,tl,tl,new Vector2(48,-56),new Vector2(746,80),51,UiSkin.Ink,TextAlignmentOptions.Left);
         _body = UiSkin.CreateText(_panel, "Body", def.Body, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -BodyTop), new Vector2(BodyWidth, BodyMinH), 19f, new Color(0.80f, 0.86f, 0.85f, 1f),
+            new Vector2(0f, -BodyTop), new Vector2(BodyWidth, BodyMinH), 25f, new Color(.92f,.93f,.87f,1f),
             TextAlignmentOptions.TopLeft);
-        _body.lineSpacing = 12f;
-        _body.characterSpacing = 1.5f;
+        _body.lineSpacing = 15f;
+        _body.characterSpacing = .5f;
 
         GameObject choiceRoot = new GameObject("Choices", typeof(RectTransform));
         choiceRoot.transform.SetParent(_panel, false);
@@ -173,32 +148,18 @@ public class EventPanel : MonoBehaviour
             EventChoice choice = def.Choices[i];
             float y = -i * step;
 
-            Button btn = UiSkin.CreateButton(_choiceRoot, "Choice_" + i, "",
-                new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, y), new Vector2(900f, ButtonH), 22f);
-            UiSkin.Frame(btn.GetComponent<Image>(),
-                new Color(0.066f, 0.071f, 0.100f, 0.98f), new Color(0.72f, 0.90f, 0.86f, 0.20f), 2, 12);
-
-            Transform label = btn.transform.Find("Label");
-            if (label != null) label.gameObject.SetActive(false);
-
-            // 主文在左，后果在它下面一行：一眼能算清代价，不用把鼠标悬停上去等提示
-            TextMeshProUGUI main = UiSkin.CreateText(btn.transform, "Main", choice.Label,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(34f, 14f), new Vector2(820f, 34f),
-                23f, new Color(0.953f, 0.937f, 0.902f, 1f), TextAlignmentOptions.Left);
-
-            UiSkin.CreateText(btn.transform, "Hint", choice.Hint,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(34f, -16f), new Vector2(820f, 26f),
-                15f, new Color(0.64f, 0.72f, 0.72f, 0.95f), TextAlignmentOptions.Left);
-
-            if (main != null) main.characterSpacing = 1f;
-
+            Button btn=StoryChoice.Row(_choiceRoot,"Choice_"+i,choice.Label,choice.Hint,i+1,-y);
             int index = i;
             btn.onClick.AddListener(() => Pick(def, index));
         }
     }
 
+    bool resolved;
     private void Pick(EventDef def, int index)
     {
+        if(resolved||PauseMenu.IsOpen)return;
+        resolved=true;
+        BattleAudio.Ensure().Play("ui_confirm",.72f);
         GameManager gm = GameManager.Instance;
         if (gm == null) { Close(); return; }
         if (def.Choices == null || index < 0 || index >= def.Choices.Length) { Close(); return; }
@@ -328,26 +289,34 @@ public class EventPanel : MonoBehaviour
         _body.rectTransform.sizeDelta = new Vector2(BodyWidth, bh);
 
         float summaryY = BodyTop + bh + 40f;
-        float buttonTop = summaryY + 30f;
+        float buttonTop = summaryY + 68f;
 
         // 面板是中心锚点：收矮时把中心抬等同的一半，顶边才不跳（标题不该在结果态上下移）
         float from = _panel.sizeDelta.y;
         float to = buttonTop + 72f + BottomPad;
-        _panel.sizeDelta = new Vector2(1180f, to);
-        _panel.anchoredPosition = new Vector2(0f, (from - to) * 0.5f);
+        _panel.sizeDelta = new Vector2(840f, to);
+        offset=(from-to)*.5f;
 
-        UiSkin.CreateText(_panel, "Summary", summary,
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 0.5f), new Vector2(0f, -summaryY), new Vector2(900f, 30f),
-            17f, new Color(0.72f, 0.90f, 0.86f, 0.92f));
-
-        Button go = UiSkin.CreateButton(_panel, "Continue", "返回地图",
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -buttonTop), new Vector2(360f, 72f), 24f);
+        UiSkin.CreateText(_panel,"Summary",summary,new Vector2(.5f,1f),new Vector2(.5f,.5f),
+            new Vector2(0,-summaryY),new Vector2(738,76),22,new Color32(250,203,127,255),TextAlignmentOptions.Left);
+        Button go=UiSkin.CreateButton(_panel,"Continue","返回地图",Vector2.up,Vector2.up,
+            new Vector2(51,-buttonTop),new Vector2(245,62),23);
         go.onClick.AddListener(Close);
     }
 
     private static void AddChange(List<string> changes, string label, int delta)
     {
         if (delta != 0) changes.Add(label + (delta > 0 ? " +" : " ") + delta);
+    }
+
+    float offset;
+    void LateUpdate()
+    {
+        if(!_panel)return;
+        var size=((RectTransform)transform).rect.size;
+        float scale=Mathf.Min(1,size.x/1780f,size.y/936f);
+        _panel.anchoredPosition=new Vector2(414*scale,offset*scale);
+        _panel.localScale=Vector3.one*scale;
     }
 
     private void Close()

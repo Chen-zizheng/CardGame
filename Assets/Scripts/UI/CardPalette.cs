@@ -28,6 +28,7 @@ public static class CardPalette
             case CardKind.Guard: return GuardCol;
             case CardKind.Stagger: return StaggerCol;
             case CardKind.Heal: return HealCol;
+            case CardKind.Time: return new Color(.78f,.62f,1f);
             case CardKind.Draw: return DrawCol;
             default: return AttackCol;
         }
@@ -50,6 +51,7 @@ public static class CardPalette
             case CardKind.Guard: return "格挡";
             case CardKind.Stagger: return "卸力";
             case CardKind.Heal: return "回复";
+            case CardKind.Time: return "即时";
             case CardKind.Draw: return "抽牌";
             default: return "攻击";
         }
@@ -63,6 +65,7 @@ public static class CardPalette
             case CardKind.Guard: return "格挡 · 覆盖命中格可减伤";
             case CardKind.Stagger: return "卸力 · 打断非霸体招式";
             case CardKind.Heal: return "回复 · 恢复生命";
+            case CardKind.Time: return "时间 · 立即生效，不占格";
             case CardKind.Draw: return "抽牌 · 补充手牌";
             default: return "攻击 · 造成伤害";
         }

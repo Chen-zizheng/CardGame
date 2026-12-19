@@ -60,40 +60,15 @@ public class TalentChoice : MonoBehaviour
 
     private void Build(RectTransform root)
     {
-        // 半透明压暗层：把地图压下去，视线只剩这两张牌
-        Image scrim = root.gameObject.AddComponent<Image>();
-        scrim.color = new Color(0.02f, 0.02f, 0.03f, 0.92f);
-        scrim.raycastTarget = true;
-
-        GameObject panelObj = new GameObject("Panel", typeof(RectTransform), typeof(Image));
-        panelObj.transform.SetParent(root, false);
-        _panel = panelObj.GetComponent<RectTransform>();
-        _panel.anchorMin = new Vector2(0.5f, 0.5f);
-        _panel.anchorMax = new Vector2(0.5f, 0.5f);
-        _panel.pivot = new Vector2(0.5f, 0.5f);
-        _panel.sizeDelta = new Vector2(1160f, 620f);
-        _panel.anchoredPosition = Vector2.zero;
-        UiSkin.Frame(panelObj.GetComponent<Image>(),
-            new Color(0.048f, 0.052f, 0.078f, 0.98f), new Color(0.72f, 0.90f, 0.86f, 0.32f), 2, 18);
-
-        UiSkin.CreateText(_panel, "Kicker", "INSTINCT · 本能", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 248f), new Vector2(800f, 24f), 15f, new Color(0.72f, 0.90f, 0.86f, 0.75f));
-
-        UiSkin.CreateText(_panel, "Title", "选择一项本能", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 200f), new Vector2(900f, 52f), 38f, new Color(0.953f, 0.937f, 0.902f, 1f));
-
-        _sub = UiSkin.CreateText(_panel, "Sub", "", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
-            new Vector2(0f, 170f), new Vector2(1000f, 30f), 17f, new Color(0.64f, 0.72f, 0.72f, 0.9f));
-
-        GameObject optionRoot = new GameObject("Options", typeof(RectTransform));
-        optionRoot.transform.SetParent(_panel, false);
-        _optionRoot = optionRoot.GetComponent<RectTransform>();
-        _optionRoot.anchorMin = new Vector2(0.5f, 0.5f);
-        _optionRoot.anchorMax = new Vector2(0.5f, 0.5f);
-        _optionRoot.pivot = new Vector2(0.5f, 0.5f);
-        _optionRoot.sizeDelta = new Vector2(1040f, 420f);
-        _optionRoot.anchoredPosition = new Vector2(0f, -66f);
-
+        StoryChoice.Scene(root,"clockwork");
+        var c=Vector2.one*.5f;
+        _panel=StoryChoice.Group(root,"Instincts",394,0,836,780);
+        UiSkin.CreateText(_panel,"Kicker","钟 表 室     /     本 能",c,c,new Vector2(0,356),new Vector2(720,37),20,
+            new Color32(246,199,127,255));
+        UiSkin.CreateText(_panel,"Title","选择一项本能",c,c,new Vector2(0,283),new Vector2(756,85),55,UiSkin.Ink);
+        _sub=UiSkin.CreateText(_panel,"Sub","",c,c,new Vector2(0,213),new Vector2(780,43),23,UiSkin.Mint);
+        StoryChoice.Rule(_panel,145,774);
+        _optionRoot=StoryChoice.Group(_panel,"Options",0,-104,836,480);
         Rebuild();
     }
 
@@ -106,18 +81,18 @@ public class TalentChoice : MonoBehaviour
         for (int i = _optionRoot.childCount - 1; i >= 0; i--)
             Destroy(_optionRoot.GetChild(i).gameObject);
 
-        int stage = Mathf.Max(1, gm.currentStageIndex);
+
         int owner = OwnerOf(gm);
         if (_sub != null)
         {
-            _sub.text = "本局持续生效　·　还可选择 " + gm.PendingTalents() + " 次（含本次）";
+            _sub.text = "本次值班期间持续生效" + (gm.PendingTalents()>1?"    /    还可选 "+gm.PendingTalents()+" 次":"");
         }
 
         List<string> offers = TalentLibrary.RollChoices(owner, gm.talents,
             new SeededRandom(System.Environment.TickCount), 2);
         if (offers.Count == 0) { Close(); return; }
 
-        float step = 500f;
+        float step = 406f;
         float startX = -(offers.Count - 1) * step * 0.5f;
         for (int i = 0; i < offers.Count; i++)
         {
@@ -130,38 +105,13 @@ public class TalentChoice : MonoBehaviour
 
     private void BuildOption(TalentDef def, float x)
     {
-        Button btn = UiSkin.CreateButton(_optionRoot, "Talent_" + def.Id, "",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(x, 0f), new Vector2(460f, 380f), 24f);
-        UiSkin.Frame(btn.GetComponent<Image>(),
-            new Color(0.070f, 0.075f, 0.105f, 0.98f), new Color(0.72f, 0.90f, 0.86f, 0.22f), 2, 16);
-
-        // 按钮里那张空 Label 会占位置，直接关掉，改成自己排的三段文字
-        Transform label = btn.transform.Find("Label");
-        if (label != null) label.gameObject.SetActive(false);
-
-        GameObject iconObj = new GameObject("Icon", typeof(RectTransform), typeof(Image));
-        iconObj.transform.SetParent(btn.transform, false);
-        RectTransform ir = iconObj.GetComponent<RectTransform>();
-        ir.anchorMin = new Vector2(0.5f, 1f);
-        ir.anchorMax = new Vector2(0.5f, 1f);
-        ir.pivot = new Vector2(0.5f, 1f);
-        ir.sizeDelta = new Vector2(132f, 132f);
-        ir.anchoredPosition = new Vector2(0f, -34f);
-        Image icon = iconObj.GetComponent<Image>();
-        icon.raycastTarget = false;
-        icon.preserveAspect = true;
-        Sprite sprite = UiSkin.LoadSprite("Art/Talents/" + def.Icon);
-        if (sprite != null) icon.sprite = sprite;
-
-        UiSkin.CreateText(btn.transform, "Name", def.Name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -180f), new Vector2(420f, 44f), 30f, new Color(0.953f, 0.937f, 0.902f, 1f));
-
-        UiSkin.CreateText(btn.transform, "Desc", def.Desc, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-            new Vector2(0f, -240f), new Vector2(380f, 110f), 18f, new Color(0.64f, 0.72f, 0.72f, 1f),
-            TextAlignmentOptions.Top);
-
-        string id = def.Id;
-        btn.onClick.AddListener(() => Pick(id));
+        var b=StoryChoice.Watch(_optionRoot,def,x);
+        b.onClick.AddListener(()=>{
+            if(!b.isActiveAndEnabled||PauseMenu.IsOpen)return;
+            foreach(Button old in _optionRoot.GetComponentsInChildren<Button>())old.gameObject.SetActive(false);
+            BattleAudio.Ensure().Play("ui_confirm",.84f);
+            Pick(def.Id);
+        });
     }
 
     /// <summary>这一局是谁（0 清道夫 / 1 解剖师），本能按角色分池。</summary>
@@ -192,9 +142,12 @@ public class TalentChoice : MonoBehaviour
         Destroy(gameObject);
     }
 
-    private void Update()
+    void LateUpdate()
     {
-        // 弹窗是强制的：不给 Esc 逃课，避免"少选一个天赋就继续打"这种状态。
-        // 但允许 F1 之类的调试键？不做，保持简单。
+        if(!_panel)return;
+        var size=((RectTransform)transform).rect.size;
+        float scale=Mathf.Min(1,size.x/1770f,size.y/872f);
+        _panel.anchoredPosition=new Vector2(394*scale,0);
+        _panel.localScale=Vector3.one*scale;
     }
 }

@@ -93,6 +93,7 @@ public static class CharacterSelectLayoutV2
         backdrop.color = new Color(.21f,.31f,.34f,1f);
         backdrop.raycastTarget = false;
         backdrop.transform.SetAsFirstSibling();
+        backdrop.gameObject.AddComponent<FullBleedImage>();
         ShiftRain.Attach(backdrop.rectTransform,50);
         if (title != null) title.transform.SetParent(root,false);
         RosterLine(root,"RosterIndex","CT-09    /    夜班交接",199f,22f,Ac);
@@ -161,6 +162,8 @@ public static class CharacterSelectLayoutV2
             if (child.sprite == null || n == "TextPlate" || n == "Divider" || n == "Scrim") child.color = Clear;
         }
 
+        BrassPlate.Fit(btn,new Color32(11,28,33,255),name=="WarriorButton"?
+            new Color32(228,179,114,255):new Color32(122,215,193,255));
         BuildArt(go.transform, data);
         BuildNameGlow(go.transform);
 

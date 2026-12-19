@@ -18,6 +18,18 @@ public class MapManager : MonoBehaviour
     public bool printDebugLog = true; // 打印生成日志
 
     // 存储所有生成的节点
+    // 仅在回到地图、结算本能时读取。兼容旧档中没有更新战斗层号的篝火和事件。
+    public int VisitedDepth
+    {
+        get
+        {
+            int depth = 0;
+            foreach (var node in allNodes)
+                if (node.isVisited) depth = Mathf.Max(depth, node.layerIndex + 1);
+            return depth;
+        }
+    }
+
     private List<MapNode> allNodes = new List<MapNode>();
     // 按层存储节点，方便快速访问
     private Dictionary<int, List<MapNode>> nodesByLayer = new Dictionary<int, List<MapNode>>();
@@ -99,7 +111,14 @@ public class MapManager : MonoBehaviour
             Debug.Log("【MapManager】开始生成新地图，种子 " + mapSeed + "...");
         }
 
-        // 1. 从底层到顶层逐层生成节点
+        // 十层设施使用分区路线。其他自定义层数沿用配置里的概率生成器。
+        if (mapConfig.totalLayers == 10 && mapConfig.bossLayerIndex == 9)
+        {
+            GenerateFacility();
+            return;
+        }
+
+        // 按自定义配置生成节点
         for (int layer = 0; layer < mapConfig.totalLayers; layer++)
         {
             GenerateLayer(layer);
@@ -139,6 +158,65 @@ public class MapManager : MonoBehaviour
             Debug.Log($"【MapManager】地图生成完成！总节点数：{allNodes.Count}");
             PrintMapDebugInfo();
         }
+    }
+
+    // 每个分区由入口分流，最后交回休息站。取捷径仍需承担一次遭遇。
+    private void GenerateFacility()
+    {
+        AddFloor(0, MapNodeType.Normal);
+        Fork(1, MapNodeType.Normal, MapNodeType.Event);
+        AddFloor(2, MapNodeType.Campfire);
+        AddWing(3, MapNodeType.Event, MapNodeType.Shop);
+        Fork(5, MapNodeType.Campfire, MapNodeType.Lab);
+        AddWing(6, MapNodeType.ClockRoom, MapNodeType.Event);
+        AddFloor(8, MapNodeType.Campfire);
+        AddFloor(9, MapNodeType.Boss);
+        for (int l = 0; l < 9; l++)
+        {
+            var row = nodesByLayer[l];
+            var next = nodesByLayer[l + 1];
+            for (int i = 0; i < row.Count; i++)
+            {
+                // 两条走廊共用中央收容室，外侧通往各自独有的房间。
+                row[i].connectedNodeIds = next.Count == 3
+                    ? new[] { next[i].nodeId, next[i + 1].nodeId }
+                    : next.Select(n => n.nodeId).ToArray();
+            }
+        }
+        nodesByLayer[0][0].isAccessible = true;
+        if (printDebugLog) PrintMapDebugInfo();
+    }
+
+    private void AddWing(int layer, MapNodeType detour, MapNodeType service)
+    {
+        bool flip = Rand(0, 2) == 1;
+        var fight = MapNodeType.Normal;
+        AddFloor(layer, flip ? detour : fight, flip ? fight : detour);
+        AddFloor(layer + 1, flip ? fight : service, MapNodeType.Elite, flip ? service : fight);
+    }
+
+    private void Fork(int layer, MapNodeType a, MapNodeType b)
+    {
+        if (Rand(0, 2) == 0) AddFloor(layer, a, b);
+        else AddFloor(layer, b, a);
+    }
+
+    private void AddFloor(int layer, params MapNodeType[] types)
+    {
+        var row = new List<MapNode>();
+        for (int i = 0; i < types.Length; i++)
+        {
+            float x = (i - (types.Length - 1) * .5f) * mapConfig.nodeHorizontalSpacing * 1.3f;
+            var node = new MapNode {
+                nodeId = nextNodeId++, layerIndex = layer, nodeType = types[i],
+                speciesId = AssignSpecies(layer, types[i], i),
+                position = new Vector2(x, layer * mapConfig.layerVerticalSpacing),
+                connectedNodeIds = new int[0]
+            };
+            row.Add(node);
+            allNodes.Add(node);
+        }
+        nodesByLayer.Add(layer, row);
     }
 
     /// <summary>
@@ -452,7 +530,8 @@ public class MapManager : MonoBehaviour
         // 老存档的节点位置是旧排版（每层各自居中、层与层错开半格），读出来就是歪的。
         // 这里只把 x 重新铺到固定航道上，连线 / 已走 / 可走全部保留 ——
         // 手头这一局也能立刻变整齐，不用非开新档。
-        RelayoutToLanes();
+        // 新设施存档已含精确坐标，重排会使分岔位置漂移。
+        if (!allNodes.Any(n => n.nodeType == MapNodeType.ClockRoom)) RelayoutToLanes();
 
         if (printDebugLog)
         {

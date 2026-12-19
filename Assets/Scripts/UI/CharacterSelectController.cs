@@ -16,6 +16,12 @@ public class CharacterSelectController : MonoBehaviour
         // 版式写在 UiLayout.cs 里（坐标从代码来，场景里那块灰板只当按钮用）
         // v2（千问4 样张落地）：回滚 = 把下一行换回 CharacterSelectLayout.Apply(warriorData, rangerData);
         CharacterSelectLayoutV2.Apply(warriorData, rangerData);
+        Canvas canvas = Object.FindObjectOfType<Canvas>();
+        if (canvas == null) return;
+        Vector2 left = new Vector2(0f, 0f);
+        var back = UiSkin.CreateButton(canvas.transform, "BackToMenu", "返回主菜单", left, left,
+            new Vector2(118f, 88f), new Vector2(220f, 52f), 21f);
+        back.onClick.AddListener(() => SceneManager.LoadScene("MainMenu"));
     }
 
     /// <summary>
@@ -40,6 +46,17 @@ public class CharacterSelectController : MonoBehaviour
     /// 核心通用逻辑：把数据塞给全局管家，然后切场景
     /// </summary>
     private void StartGameWithCharacter(CharacterData selectedData)
+    {
+        if (SaveSystem.Exists())
+        {
+            RunPrompt.Show("开始新的夜班？", "抵达地图后，新进度将替换当前存档。", "确认出发",
+                () => Depart(selectedData));
+            return;
+        }
+        Depart(selectedData);
+    }
+
+    private void Depart(CharacterData selectedData)
     {
         if (GameManager.Instance != null)
         {
@@ -68,5 +85,27 @@ public class CharacterSelectController : MonoBehaviour
         {
             Debug.LogError("【致命错误】找不到 GameManager！请务必从 MainMenu 场景启动游戏！");
         }
+    }
+}
+
+internal static class RunPrompt
+{
+    public static void Show(string title, string body, string action, System.Action confirm)
+    {
+        var canvas = Object.FindObjectOfType<Canvas>();
+        if (canvas == null || canvas.transform.Find("RunPrompt") != null) return;
+        var shade = UiSkin.CreatePanel(canvas.transform, "RunPrompt", new Color(.002f,.015f,.02f,.78f));
+        shade.raycastTarget = true;
+        Vector2 c = new Vector2(.5f,.5f);
+        var panel = UiSkin.CreatePanel(shade.transform, "Paper", Color.white);
+        UiSkin.SetRect(panel.gameObject, c, c, Vector2.zero, new Vector2(780f,310f));
+        UiSkin.Frame(panel, new Color(.025f,.075f,.08f,.99f), UiSkin.Mint, 1, 16);
+        UiSkin.CreateText(panel.transform,"Title",title,c,c,new Vector2(0,86),new Vector2(720,55),35,UiSkin.Mint);
+        UiSkin.CreateText(panel.transform,"Body",body,c,c,new Vector2(0,15),new Vector2(720,65),22,UiSkin.Ink);
+        var ok = UiSkin.CreateButton(panel.transform,"Confirm",action,c,c,new Vector2(confirm == null ? 0 : 140,-83),new Vector2(244,62),23);
+        ok.onClick.AddListener(() => { Object.Destroy(shade.gameObject); confirm?.Invoke(); });
+        if (confirm == null) return;
+        var back = UiSkin.CreateButton(panel.transform,"Cancel","取消",c,c,new Vector2(-140,-83),new Vector2(244,62),23);
+        back.onClick.AddListener(() => Object.Destroy(shade.gameObject));
     }
 }

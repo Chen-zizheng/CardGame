@@ -20,15 +20,7 @@ public class BandMesh : MaskableGraphic
     /// <summary>顶边宽 / 底边宽。参考图量出来是 1448 / 1528 ≈ 0.948：幅度很小，读起来是「俯视」而不是「歪」。</summary>
     public float taper = 0.948f;
 
-    public Color bedFill = new Color(0.022f, 0.038f, 0.044f, 0.46f);
-    public Color edgeColor = new Color(0.72f, 0.90f, 0.86f, 0.24f);
-    public Color cellColorA = new Color(0.32f, 0.56f, 0.54f, 0.17f);
-    public Color cellColorB = new Color(0.32f, 0.56f, 0.54f, 0.11f);
-    public Color hatchColor = new Color(0.86f, 1f, 0.97f, 0.30f);
-    public Color lipColor = new Color(0.88f, 1f, 0.98f, 0.26f);
-    public Color bubbleColor = new Color(0.86f, 1f, 0.97f, 0.28f);
-    public Color shadeColor = new Color(0.02f, 0.05f, 0.06f, 0.42f);
-    public Color surfaceColor = new Color(1f, 1f, 1f, 0.30f);
+
     public Color nowColor = new Color(0.86f, 1f, 0.97f, 0.92f);
 
     /// <summary>命中格（-1 = 没有）。带子里被方块和字占满了，所以只把这一格的上唇烧红。</summary>
@@ -40,6 +32,7 @@ public class BandMesh : MaskableGraphic
         public float t0;      // 起始格（可以是小数：格子边界上）
         public float t1;      // 结束格
         public Color color;
+        public bool enemy;
     }
 
     private readonly List<Block> blocks = new List<Block>();
@@ -53,7 +46,9 @@ public class BandMesh : MaskableGraphic
     /// <summary>每帧喂一次时间；变了才重画顶点（流动是靠顶点重算做的，没有 shader）。</summary>
     public void SetFlowTime(float t)
     {
-        if (Mathf.Approximately(flowTime, t)) return;
+        if(t>=flowTime && t-flowTime<1f/61f)return;
+        carry+=Mathf.Clamp(t-flowTime,0,.0667f);
+        while(carry>=StepTime){red.Advance();blue.Advance();carry-=StepTime;}
         flowTime = t;
         SetVerticesDirty();
     }
@@ -70,6 +65,29 @@ public class BandMesh : MaskableGraphic
 
     public void SetBlocks(List<Block> src)
     {
+        bool same=src!=null && src.Count==blocks.Count;
+        if(same)
+        {
+            for(int i=0;i<blocks.Count;i++)
+            {
+                var a=blocks[i];var b=src[i];
+                if(a.t0==b.t0 && a.t1==b.t1 && a.color==b.color && a.enemy==b.enemy)continue;
+                same=false;break;
+            }
+        }
+        if(same)return;
+        if(animateFlow && src!=null)
+        {
+            foreach(var next in src)
+            {
+                bool newAction=true;
+                foreach(var old in blocks)
+                    if(old.enemy==next.enemy && old.color==next.color && old.t0>=next.t0 &&
+                        old.t0-next.t0<=1 && old.t1>=next.t1 && old.t1-next.t1<=1)
+                    {newAction=false;break;}
+                if(newAction)(next.enemy?red:blue).Drop(next.t1-.28f,225);
+            }
+        }
         blocks.Clear();
         if (src != null) blocks.AddRange(src);
         SetVerticesDirty();
@@ -96,141 +114,232 @@ public class BandMesh : MaskableGraphic
         return (t - slotCount * 0.5f) * slotW * ScaleAt(v);
     }
 
+    // 顶部刻度占 28%，敌方在中排，我方在下排，共用同一列判定。
+    public static float Lane(bool enemy) => enemy ? .545f : .19f;
+    public static float LaneOffset(bool enemy,float height) => (Lane(enemy)-.5f)*height;
+
+    // Two shallow-water strips. Keep the simulation on a fixed time step
+    // and sample it in slot coordinates so stretching the canvas is harmless.
+    const int Samples=200;
+    const float StepTime=1f/120;
+    sealed class Water
+    {
+        readonly float[] height=new float[Samples+1],speed=new float[Samples+1];
+        public void Drop(float x,float power)
+        {
+            int m=Mathf.Clamp(Mathf.RoundToInt(x*20),0,Samples);
+            for(int i=Mathf.Max(0,m-7);i<=Mathf.Min(Samples,m+7);i++)
+            {
+                float q=(i-m)*.44f;
+                speed[i]=Mathf.Clamp(speed[i]+power*(1-q*q)*Mathf.Exp(-q*q*.5f),-245,245);
+            }
+        }
+        public void Advance()
+        {
+            for(int i=0;i<=Samples;i++)
+            {
+                float lap=height[i==0?1:i-1]+height[i==Samples?Samples-1:i+1]-2*height[i];
+                speed[i]=(speed[i]+lap*63f)*.979f;
+            }
+            for(int i=0;i<=Samples;i++)
+                height[i]=Mathf.Clamp(height[i]+speed[i]*StepTime,-6.8f,6.8f)*.994f;
+        }
+        public float At(float x)
+        {
+            float p=Mathf.Clamp(x*20,0,Samples);
+            int i=Mathf.Min((int)p,Samples-1);
+            return Mathf.Lerp(height[i],height[i+1],p-i);
+        }
+    }
+    readonly Water red=new Water(),blue=new Water();
+    float carry;
+    int lastTick=-1;
+    public void ReadTime(int tick)
+    {
+        if(lastTick==tick)return;
+        if(lastTick>=0 && animateFlow)
+        {
+            blue.Drop(.12f,-203);
+            red.Drop(.13f,-177);
+        }
+        lastTick=tick;
+    }
+    float Surface(float x,float phase,float volume)
+    {
+        float t=animateFlow?flowTime:0;
+        float waves=animateFlow?(phase<3?red:blue).At(x):0;
+        float swell=2.05f*Mathf.Sin(2.16f*x-t*2.7f+phase)+
+            1.24f*Mathf.Sin(4.77f*x+t*3.86f+phase)+.58f*Mathf.Sin(10.43f*x-6.1f*t+phase);
+        return (waves+swell)*volume/H;
+    }
+
+    private void Bubble(VertexHelper vh,float x,float y,float radius,Color tint,float alpha)
+    {
+        var p=Pt(x,y);
+        int start=vh.currentVertCount;
+        vh.AddVert(p,Alpha(tint,.07f*alpha),Vector2.zero);
+        for(int i=0;i<10;i++)
+        {
+            float a=i*.628319f;
+            Vector2 dir=new Vector2(Mathf.Cos(a),Mathf.Sin(a));
+            vh.AddVert(p+dir*radius,Alpha(tint,(.42f+.28f*dir.y)*alpha),Vector2.zero);
+            vh.AddTriangle(start,start+i+1,start+(i+1)%10+1);
+        }
+        var q=p+new Vector2(-.34f,.52f)*radius;
+        var h=Vector2.right*radius*.39f;
+        var v=Vector2.up*radius*.29f;
+        AddQuad(vh,q-h,q-v,q+h,q+v,Alpha(Color.white,alpha*.95f));
+    }
+
+    private void Liquid(VertexHelper vh,Block b,float clock)
+    {
+        float px=1/H, dx=1/slotW;
+        float l=b.t0+dx*3.3f,r=b.t1-dx*3.3f;
+        if(l>=r)return;
+        float mid=Lane(b.enemy),phase=b.enemy?1.6f:4.7f;
+        float bot=mid-.162f, top=mid+.127f;
+        int n=Mathf.CeilToInt((r-l)*26);
+        var body=b.color;
+        var bottom=Color.Lerp(body,new Color32(7,20,27,255),.52f);
+        var bright=Color.Lerp(body,Color.white,.36f);
+        var crest=Color.Lerp(body,Color.white,.82f);
+        float x=l,y=Mathf.Min(mid+.171f,top+Surface(l,phase,1)+2*px);
+        for(int k=1;k<=n;k++)
+        {
+            float u=(float)k/n;
+            float xx=Mathf.Lerp(l,r,u);
+            float yy=Mathf.Min(mid+.171f,top+Surface(xx,phase,1)+2*px*Mathf.Pow(Mathf.Abs(u*2-1),9));
+            float strength=Mathf.Pow(Mathf.Max(0,Mathf.Sin(xx*4.8f+clock*2.7f+phase+Mathf.Sin(3.1f*xx-clock*1.4f))),6);
+            var fill=Color.Lerp(body,bright,.24f+strength*.38f);
+            AddQuadGradient(vh,Pt(x,bot),Pt(xx,bot),Pt(xx,yy),Pt(x,y),bottom,fill);
+            AddQuadGradient(vh,Pt(x,bot+2*px),Pt(xx,bot+2*px),Pt(xx,yy-5*px),Pt(x,y-5*px),
+                Alpha(body,.16f),Alpha(body,.52f));
+            // Thin, broken reflections below the waterline and moving light on the bed.
+            float y0=y-(7+3*Mathf.Sin(6*x-clock*4))*px;
+            float y1=yy-(7+3*Mathf.Sin(6*xx-clock*4))*px;
+            AddQuad(vh,Pt(x,y0-px),Pt(xx,y1-px),Pt(xx,y1),Pt(x,y0),Alpha(crest,.1f+strength*.42f));
+            float depth=(5+strength*9)*px;
+            AddQuadGradient(vh,Pt(x,bot),Pt(xx,bot),Pt(xx,bot+depth),Pt(x,bot+depth),
+                Alpha(crest,.08f+strength*.48f),Alpha(crest,0));
+            AddQuadGradient(vh,Pt(x,y-10*px),Pt(xx,yy-10*px),Pt(xx,yy),Pt(x,y),
+                Alpha(bright,.01f),Alpha(crest,.34f));
+            AddQuad(vh,Pt(x,y-1.02f*px),Pt(xx,yy-1.02f*px),Pt(xx,yy+.4f*px),Pt(x,y+.4f*px),Alpha(crest,.94f));
+            if(Mathf.Sin(x*10.8f+phase-clock*4)>.15f)
+                AddQuad(vh,Pt(x,y-4*px),Pt(xx,yy-4*px),Pt(xx,yy-2.8f*px),Pt(x,y-2.8f*px),Alpha(Color.white,.49f));
+            x=xx;y=yy;
+        }
+        AddQuadGradient(vh,Pt(l,bot),Pt(r,bot),Pt(r,bot+7*px),Pt(l,bot+7*px),Alpha(bright,.51f),Alpha(body,0));
+        for(int side=0;side<=1;side++)
+        {
+            x=side==0?l:r;
+            float d=side==0?dx:-dx;
+            y=Mathf.Min(mid+.171f,top+Surface(x,phase,1)+2*px);
+            AddQuadGradientX(vh,Pt(x,bot),Pt(x+13*d,bot),Pt(x+13*d,y),Pt(x,y),
+                Alpha(crest,.58f),Alpha(crest,0));
+            AddQuad(vh,Pt(x,bot+px),Pt(x+d*2,bot+px),Pt(x+d*2,y),Pt(x,y),Alpha(crest,.72f));
+        }
+        int count=Mathf.RoundToInt((r-l)*1.6f);
+        for(int i=0;i<count;i++)
+        {
+            float rise=Mathf.Repeat(i*.618f+phase+clock*(.21f+.057f*(i%3)),1);
+            float bx=Mathf.Lerp(l+.05f,r-.05f,Mathf.Repeat(.654f*i+phase,.999f))+.019f*Mathf.Sin(3*clock+i);
+            float by=Mathf.Lerp(bot+px*3,top+Surface(bx,phase,1)-px*4,rise);
+            Bubble(vh,bx,by,1.25f+(i%3)*.65f,crest,.86f*Mathf.Sin(rise*Mathf.PI));
+        }
+    }
+
     protected override void OnPopulateMesh(VertexHelper vh)
     {
         vh.Clear();
-        float h = H;
-        float px = 1f / h;                       // 1 像素在 v 上有多高
-        float edge = Mathf.Max(px, 0.012f);
-
-        // 画法（2026-12-10 用户反馈"色块没填充好、不像嵌进玻璃里"后重排）：
-        // 先铺槽底和十格底色，再把色块整块灌进去，最后把所有玻璃细节（隔断 / 上唇 / 气泡 /
-        // 边框 / 现在线）压在色块上面。这样色块读起来是"管里的液体"，而不是玻璃前的贴纸。
-        // 槽底：整块梯形
-        AddQuad(vh, Pt(0f, 0f), Pt(slotCount, 0f), Pt(slotCount, 1f), Pt(0f, 1f), bedFill);
-
-        // 十格底色：空槽才看得见（有方块的地方会被整块液体盖住）
-        float gap = 4.5f / slotW;
-        for (int i = 0; i < slotCount; i++)
+        float px=1/H,dx=1/slotW;
+        float clock=animateFlow && LivingLayer.Enabled?flowTime:0f;
+        Color teal=new Color32(61,124,122,255),ink=new Color32(5,20,26,255);
+        Color glass=new Color32(167,231,219,255);
+        Color brass=new Color32(212,171,103,255);
+        void Rect(float x,float y,float right,float top,Color c)
         {
-            float t0 = i + gap;
-            float t1 = i + 1f - gap;
-            AddQuad(vh, Pt(t0, 0.06f), Pt(t1, 0.06f), Pt(t1, 0.94f), Pt(t0, 0.94f),
-                i % 2 == 0 ? cellColorA : cellColorB);
+            AddQuad(vh,Pt(x,y),Pt(right,y),Pt(right,top),Pt(x,top),c);
         }
-
-        // 双方占位方块（2026-12-10 二改：用户要"色块像水一样流动、外面是玻璃框"）。
-        // 不再是一整块顶到上唇的实心梯形，改成一段一段拼出来的"液柱"：
-        //   · 顶边是起伏的液面线（相邻两段接在同一个高度，整条连起来就是波面）；
-        //   · 液面上方留一条玻璃空腔（能看到壳体），液面压一条亮线当月牙面；
-        //   · 液体内部几条柔光带慢慢往左淌，气泡升到液面附近为止。
-        float bv0 = 1.5f / h;
-        Color liquidClear = new Color(1f, 1f, 1f, 0f);
-        Color liquidPeak = new Color(1f, 1f, 1f, 0.15f);
-        for (int i = 0; i < blocks.Count; i++)
+        AddQuadGradient(vh,Pt(0,0),Pt(slotCount,0),Pt(slotCount,1),Pt(0,1),ink,new Color32(35,67,71,255));
+        // A shared glass trough, with smoke-dark hollows instead of a table grid.
+        for(int i=0;i<slotCount;i++)
         {
-            Block b = blocks[i];
-            float t0 = b.t0;
-            float t1 = b.t1;
-            if (t1 <= t0) continue;
-
-            float w = t1 - t0;
-            int segs = Mathf.Clamp(Mathf.CeilToInt(w / 0.2f), 2, 64);
-            float dt = w / segs;
-            float prevT = t0;
-            float prevTop = SurfaceV(t0);
-            for (int s = 0; s < segs; s++)
+            float l=i+dx*3,r=i+1-dx*3;
+            AddQuadGradient(vh,Pt(l,.022f),Pt(r,.022f),Pt(r,.968f),Pt(l,.968f),
+                new Color32(12,40,44,255),i%2==0?new Color32(31,68,71,255):new Color32(38,77,78,255));
+            for(int k=0;k<2;k++)
             {
-                float nt = t0 + (s + 1) * dt;
-                float ntop = SurfaceV(nt);
-                // 液柱本体 + 底部压深（顶边各自跟着液面走）
-                AddQuad(vh, Pt(prevT, bv0), Pt(nt, bv0), Pt(nt, ntop), Pt(prevT, prevTop), b.color);
-                AddQuadGradient(vh, Pt(prevT, bv0), Pt(nt, bv0), Pt(nt, ntop), Pt(prevT, prevTop),
-                    shadeColor, new Color(shadeColor.r, shadeColor.g, shadeColor.b, 0f));
-                // 月牙面：水面那条亮线（亮 0.5）+ 紧贴下面一道暗线（水的厚度）
-                AddQuad(vh, Pt(prevT, prevTop - 2.2f / h), Pt(nt, ntop - 2.2f / h),
-                    Pt(nt, ntop + 0.7f / h), Pt(prevT, prevTop + 0.7f / h), surfaceColor);
-                AddQuad(vh, Pt(prevT, prevTop - 5.0f / h), Pt(nt, ntop - 5.0f / h),
-                    Pt(nt, ntop - 2.2f / h), Pt(prevT, prevTop - 2.2f / h), new Color(0.02f, 0.05f, 0.06f, 0.20f));
-                prevT = nt;
-                prevTop = ntop;
-            }
-
-            // 流动：几条柔光带在液体里慢慢往左卷（没有 shader，纯顶点动画）。顶边同样贴着液面。
-            if (animateFlow)
-            {
-                int stripes = Mathf.Max(1, Mathf.RoundToInt(w * 0.5f));
-                float half = Mathf.Min(0.30f, w * 0.24f);
-                for (int k = 0; k < stripes; k++)
+                float phase=k==0?1.6f:4.7f;
+                float mid=Lane(k==0);
+                float y=mid+.101f+Surface(i,phase,.7f);
+                for(int s=0;s<8;s++)
                 {
-                    float u = Mathf.Repeat(k / (float)stripes - flowTime * 0.16f, 1f);
-                    float c = t0 + u * w;
-                    float l = Mathf.Max(c - half, t0);
-                    float r = Mathf.Min(c + half, t1);
-                    if (r - l < 0.02f || c - l < 0.02f || r - c < 0.02f) continue;
-                    AddQuadGradientX(vh, Pt(l, bv0), Pt(c, bv0), Pt(c, SurfaceV(c)), Pt(l, SurfaceV(l)), liquidClear, liquidPeak);
-                    AddQuadGradientX(vh, Pt(c, bv0), Pt(r, bv0), Pt(r, SurfaceV(r)), Pt(c, SurfaceV(c)), liquidPeak, liquidClear);
+                    float a=Mathf.Lerp(l,r,s/8f),b=Mathf.Lerp(l,r,(s+1)/8f);
+                    float yy=mid+.101f+Surface(b,phase,.7f);
+                    AddQuadGradient(vh,Pt(a,mid-.158f),Pt(b,mid-.158f),Pt(b,yy),Pt(a,y),
+                        Alpha(ink,.52f),Alpha(k==0?new Color32(124,85,91,255):teal,.29f));
+                    AddQuad(vh,Pt(a,y-px),Pt(b,yy-px),Pt(b,yy),Pt(a,y),Alpha(glass,.13f));
+                    y=yy;
+                }
+                for(int j=0;j<1;j++)
+                {
+                    float rise=Mathf.Repeat(i*.483f+j*.52f+clock*(.12f+.029f*((i+j)%3)),1);
+                    float bx=i+.16f+.64f*Mathf.Repeat(i*.63f+j*.52f+k*.33f,1)+.035f*Mathf.Sin(clock*1.8f+i+j);
+                    Bubble(vh,bx,mid-.126f+.20f*rise,1.4f+(i+j)%2,glass,.6f*Mathf.Sin(rise*Mathf.PI));
                 }
             }
+            if(i==hotCell)Rect(l,.718f,r,.974f,Alpha(hotLipColor,.36f));
         }
-
-        // 格与格之间的斜划线（参考图里那种 // 分隔）：压在色块上，读成玻璃隔断。
-        for (int i = 1; i < slotCount; i++)
+        foreach(var b in blocks)Liquid(vh,b,clock);
+        // Diagonal bevels remain visible across spanning actions.
+        for(int i=1;i<slotCount;i++)
         {
-            float tw = 7f / slotW;
-            float skew = 0.055f;
-            AddQuad(vh, Pt(i - tw - skew, 0.02f), Pt(i + tw - skew, 0.02f),
-                Pt(i + tw + skew, 0.98f), Pt(i - tw + skew, 0.98f), hatchColor);
-        }
-
-        // 整片玻璃的一层极淡横向反光：横穿整条带子，读成"上面盖着一整张玻璃板"，而不是每格各一块。
-        AddQuad(vh, Pt(0f, 0.868f), Pt(slotCount, 0.868f), Pt(slotCount, 0.878f), Pt(0f, 0.878f),
-            new Color(1f, 1f, 1f, 0.06f));
-
-        // 槽口上唇：贴着上沿内侧的一条亮边，制造「凹下去一刀」的厚度（压在色块顶上）
-        AddQuad(vh, Pt(0f, 0.955f), Pt(slotCount, 0.955f), Pt(slotCount, 0.99f), Pt(0f, 0.99f), lipColor);
-
-        // 命中格的上唇单独烧红：带子里塞满方块，框一定压字，所以标记放在"槽口"这条 4px 的边上。
-        if (hotCell >= 0 && hotCell < slotCount)
-        {
-            float ht0 = hotCell;
-            float ht1 = hotCell + 1f;
-            AddQuad(vh, Pt(ht0, 0.936f), Pt(ht1, 0.936f), Pt(ht1, 0.952f), Pt(ht0, 0.952f), hotLipColor);
-            AddQuad(vh, Pt(ht0, 0.952f), Pt(ht1, 0.952f), Pt(ht1, 0.995f), Pt(ht0, 0.995f), hotEdgeColor);
-            AddQuad(vh, Pt(ht0, 0.995f), Pt(ht1, 0.995f), Pt(ht1, 1f), Pt(ht0, 1f), new Color(1f, 0.96f, 0.92f, 0.95f));
-        }
-
-        // 格子里的气泡：按格号算位置，不用 Random —— 每次进战斗一样，截图前后才比得出改动。
-        // 画在色块之后，气泡就浮在液体里。两枚一格，慢慢往上升 + 左右微摆，和柔光带一起给出流动感。
-        for (int i = 0; i < slotCount; i++)
-        {
-            for (int k = 0; k < 2; k++)
+            float w=4.4f*dx, skew=3.1f*dx;
+            // Fade only behind the text of even-length actions.
+            bool upper=false,lower=false;
+            foreach(var block in blocks)
+                if(Mathf.Abs((block.t0+block.t1)*.5f-i)<.01f)
+                {
+                    if(block.enemy)upper=true;
+                    else lower=true;
+                }
+            void Bevel(float lo,float hi,float depth)
             {
-                float seed = ((i * 37 + k * 61) % 100) / 100f;
-                float rise = animateFlow
-                    ? Mathf.Repeat(seed + flowTime * (0.055f + 0.035f * ((i + k) % 3)), 1f)
-                    : 0.10f + 0.075f * ((i * 23) % 100) / 100f;
-                float sway = animateFlow ? 0.035f * Mathf.Sin(flowTime * 1.3f + i * 1.1f + k * 2f) : 0f;
-                float bx = i + 0.16f + 0.58f * ((i * 37 + k * 29) % 100) / 100f + sway;
-                float by = animateFlow ? 0.06f + rise * 0.80f : rise;
-                float r = 1.3f + ((i * 7 + k * 3) % 5) * 0.42f;
-                float rs = r / slotW;
-                float rv = r / h;
-                AddQuad(vh, Pt(bx - rs, by - rv), Pt(bx + rs, by - rv), Pt(bx + rs, by + rv), Pt(bx - rs, by + rv), bubbleColor);
+                float b=i+(lo*2-1)*skew,t=i+(hi*2-1)*skew;
+                AddQuadGradientX(vh,Pt(b-w,lo),Pt(b,lo),Pt(t,hi),Pt(t-w,hi),Alpha(ink,.60f*depth),Alpha(glass,.43f*depth));
+                AddQuadGradientX(vh,Pt(b,lo),Pt(b+w,lo),Pt(t+w,hi),Pt(t,hi),Alpha(glass,.49f*depth),Alpha(ink,.61f*depth));
             }
+            if(!upper && !lower){Bevel(0,1,1);continue;}
+            Bevel(0,.08f,1);
+            Bevel(.08f,.30f,lower?.13f:1);
+            Bevel(.30f,.435f,1);
+            Bevel(.435f,.655f,upper?.13f:1);
+            Bevel(.655f,1,1);
         }
-
-        // 1px 边框：上下两条横的 + 左右两条斜的 —— 最后画，压在色块边缘上，色块就被"框"住了
-        AddQuad(vh, Pt(0f, 0f), Pt(slotCount, 0f), Pt(slotCount, edge), Pt(0f, edge), edgeColor);
-        AddQuad(vh, Pt(0f, 1f - edge), Pt(slotCount, 1f - edge), Pt(slotCount, 1f), Pt(0f, 1f), edgeColor);
-        float ew = 1.2f / slotW;
-        AddQuad(vh, Pt(0f, 0f), Pt(ew, 0f), Pt(ew, 1f), Pt(0f, 1f), edgeColor);
-        AddQuad(vh, Pt(slotCount - ew, 0f), Pt(slotCount, 0f), Pt(slotCount, 1f), Pt(slotCount - ew, 1f), edgeColor);
-
-        // 「现在」那条线：从底边一直冒出到顶边外一点，宽 2px（跟着透视走，上下各算一次）
-        float nw = 1.1f / slotW;
-        AddQuad(vh, Pt(-nw, -0.02f), Pt(nw, -0.02f), Pt(nw, 1.02f), Pt(-nw, 1.02f), nowColor);
+        for(int i=0;i<slotCount;i++)
+        {
+            float x=i+.69f;
+            AddQuadGradientX(vh,Pt(x,.02f),Pt(x+.082f,.02f),Pt(x+.17f,.98f),Pt(x+.088f,.98f),
+                Alpha(glass,.015f),Alpha(glass,.08f));
+            Rect(i+.02f,.949f,i+.98f,.974f,Alpha(glass,.22f));
+            for(int k=1;k<5;k++)Rect(i+.2f*k-dx,.953f,i+.2f*k+dx,.983f,Alpha(brass,.72f));
+        }
+        Rect(0,0,slotCount,1.8f*px,Alpha(brass,.79f));
+        Rect(0,1-2*px,slotCount,1,brass);
+        Rect(0,.718f,slotCount,.724f,Alpha(glass,.30f));
+        Rect(0,-.013f,2.4f*dx,1.02f,nowColor);
+        Rect(slotCount-2*dx,0,slotCount,1,brass);
+        if(hotCell>=0 && hotCell<slotCount)
+        {
+            Rect(hotCell,.95f,hotCell+1,1,hotLipColor);
+            Rect(hotCell,.975f,hotCell+1,1,hotEdgeColor);
+            Rect(hotCell,.0f,hotCell+1,2*px,hotLipColor);
+            Rect(hotCell,0,hotCell+2*dx,1,hotEdgeColor);
+            Rect(hotCell+1-2*dx,0,hotCell+1,1,hotEdgeColor);
+        }
     }
+
+    private static Color Alpha(Color c,float a) { c.a=a;return c; }
 
     private static void AddQuad(VertexHelper vh, Vector2 bl, Vector2 br, Vector2 tr, Vector2 tl, Color color)
     {
@@ -243,14 +352,6 @@ public class BandMesh : MaskableGraphic
         vh.AddTriangle(i, i + 2, i + 3);
     }
 
-    /// <summary>液面高度（v 坐标）：两个不同速度的正弦叠一起，读起来是缓慢起伏的水面；关掉动画就是静止液面。</summary>
-    private float SurfaceV(float t)
-    {
-        float a = animateFlow ? flowTime : 0f;
-        return 0.902f
-            + 0.024f * Mathf.Sin(t * 1.15f - a * 1.5f)
-            + 0.009f * Mathf.Sin(t * 2.7f + a * 2.1f);
-    }
 
     /// <summary>横向渐变（左→右）：液体里那条柔光带靠它做出软边。</summary>
     private static void AddQuadGradientX(VertexHelper vh, Vector2 bl, Vector2 br, Vector2 tr, Vector2 tl, Color left, Color right)

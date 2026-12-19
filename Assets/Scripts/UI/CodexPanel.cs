@@ -5,13 +5,13 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 图鉴：卡牌 / 敌人 / 遗物 / 本能 / 事件 五页，全部运行时建。
+/// 图鉴：卡牌 / 敌人 / 遗物 / 本能 / 事件 / 观察档案 五页，全部运行时建。
 ///
 /// 为什么做这个：卡牌效果只写在卡面小字里，敌人在不同层会换成不同招式组，
 /// 遗物和天赋又都是"拿到才知道"——没有一个地方能把这套东西一次看全。
 /// 图鉴是本作唯一不靠记忆的说明入口。
 /// </summary>
-public class CodexPanel : MonoBehaviour
+public partial class CodexPanel : MonoBehaviour
 {
     private static CodexPanel _instance;
 
@@ -83,7 +83,7 @@ public class CodexPanel : MonoBehaviour
         UiSkin.CreateText(panel, "Title", "图鉴", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(50f, -64f), new Vector2(600f, 56f), 40f, Ink, TextAlignmentOptions.MidlineLeft);
 
-        UiSkin.CreateText(panel, "Sub", "卡牌 / 敌人 / 遗物 / 本能 / 事件",
+        UiSkin.CreateText(panel, "Sub", "卡牌 / 敌人 / 遗物 / 本能 / 事件 / 观察档案",
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -122f), new Vector2(1100f, 26f), 16f,
             new Color(Dim.r, Dim.g, Dim.b, 0.85f), TextAlignmentOptions.MidlineLeft);
 
@@ -92,12 +92,12 @@ public class CodexPanel : MonoBehaviour
         close.onClick.AddListener(Close);
 
         // 五个页签
-        string[] ids = { "cards", "enemies", "relics", "talents", "events" };
+        string[] ids = { "cards", "enemies", "relics", "talents", "events", "observations" };
         int cardCount = 0;
         foreach (string cid in CardLibrary.AllIds) cardCount++;
         string[] names = { "卡牌 " + cardCount, "敌人 " + EnemyLibrary.Order.Length,
             "遗物 " + RelicLibrary.All.Length, "本能 " + TalentLibrary.All.Length,
-            "事件 " + EventLibrary.All.Length };
+            "事件 " + EventLibrary.All.Length, "观察 "+ObservationBook.Total()+"/24" };
         for (int i = 0; i < ids.Length; i++)
         {
             string id = ids[i];
@@ -127,6 +127,10 @@ public class CodexPanel : MonoBehaviour
     private void Select(string id)
     {
         _tab = id;
+        var foot = _content.parent.Find("Foot");
+        if (foot != null && foot.TryGetComponent<TextMeshProUGUI>(out var caption))
+            caption.text = id == "observations" ? "每场战斗结束后自动归档    ·    新开一局仍会保留" :
+                "战斗胜利后回复已损失生命的 30%　·　默认将挡下伤害的 50% 转为回收值";
         for (int i = 0; i < _tabs.Count; i++)
         {
             Button b = _tabs[i];
@@ -143,6 +147,7 @@ public class CodexPanel : MonoBehaviour
         else if (id == "enemies") BuildEnemies();
         else if (id == "relics") BuildRelics();
         else if (id == "events") BuildEvents();
+        else if (id == "observations") BuildObservations();
         else BuildTalents();
     }
 
@@ -198,6 +203,7 @@ public class CodexPanel : MonoBehaviour
 
     // ---------------- 卡牌 ----------------
 
+    private int cardPage;
     private void BuildCards()
     {
         List<string> ids = new List<string>(CardLibrary.AllIds);
@@ -213,12 +219,22 @@ public class CodexPanel : MonoBehaviour
             return string.Compare(a, b, System.StringComparison.Ordinal);
         });
 
-        for (int i = 0; i < ids.Count; i++)
+        const int pageSize = 24;
+        int pages = (ids.Count + pageSize - 1) / pageSize;
+        if (pages > 1)
         {
-            CardDef def = CardLibrary.Get(ids[i]);
+            Vector2 c = new Vector2(.5f,.5f);
+            var page = UiSkin.CreateButton(_content, "CardPage", "第 " + (cardPage+1) + " / " + pages + " 页    ·    翻页",
+                c,c,new Vector2(557,342),new Vector2(288,50),20);
+            page.onClick.AddListener(()=>{ cardPage=(cardPage+1)%pages; Select("cards"); });
+        }
+        int count = Mathf.Min(pageSize, ids.Count - cardPage*pageSize);
+        for (int i = 0; i < count; i++)
+        {
+            CardDef def = CardLibrary.Get(ids[cardPage*pageSize+i]);
             if (def == null) continue;
 
-            // 一格 3 行装 24 张：8 列 × 3 行，整块在内容区（1480×560）里居中。
+            // 每页至多 8 列 × 3 行。
             int col = i % 8;
             int row = i / 8;
             GameObject cell = Cell("Card_" + def.Id, (col - 3.5f) * 178f, 186f - row * 186f, 168f, 176f);
@@ -265,6 +281,8 @@ public class CodexPanel : MonoBehaviour
         CardDef up = CardLibrary.GetUpgraded(def.Id);
         if (up == null || up == def) return "这张牌没有强化版";
 
+        string delta = CardLibrary.TimeUpgrade(def.Id);
+        if (delta != null) return delta;
         string s = "";
         if (up.Damage != def.Damage) s += (def.HitsPerTick > 0 ? "每格伤害 " : "伤害 ") + def.Damage + " → " + up.Damage + "\n";
         if (up.Block != def.Block) s += "格挡 " + def.Block + " → " + up.Block + "\n";
@@ -281,6 +299,7 @@ public class CodexPanel : MonoBehaviour
 
     private static string MetaOf(CardDef def)
     {
+        if (def.Instant) return "灵能 " + def.Cost + " · 不占格";
         string s = "灵能 " + def.Cost + " · 占 " + Mathf.Max(1, def.Duration) + " 格";
         if (def.HitsPerTick > 0) s += " · 每格伤害 " + def.Damage;
         else if (def.Damage > 0) s += " · 伤害 " + def.Damage;
@@ -313,6 +332,9 @@ public class CodexPanel : MonoBehaviour
                 new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
                 new Vector2(0f, -248f), new Vector2(220f, 22f), 12f, new Color(0.62f, 0.86f, 0.80f, 0.85f));
 
+            UiSkin.CreateText(cell.transform, "Trait", CombatSim.Trait(t.Id).Replace("   ", " · "),
+                new Vector2(.5f,1f),new Vector2(.5f,1f),new Vector2(0,-272f),new Vector2(210f,52f),
+                15f,new Color32(255,215,146,255),TextAlignmentOptions.Top);
             string moves = "";
             for (int m = 0; m < t.Moves.Count; m++)
             {
@@ -320,17 +342,17 @@ public class CodexPanel : MonoBehaviour
                 if (m > 0) moves += "\n";
                 moves += mv.Name + "：占 " + mv.Duration + " 格 · 伤害 " + mv.Damage + " · 预警 " + mv.Lead + " 格";
                 if (mv.Armor) moves += " · 霸体";
-                if (mv.Gap > 0) moves += " · 间隔 " + mv.Gap + " 格";
+
             }
             UiSkin.CreateText(cell.transform, "Moves", moves, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -272f), new Vector2(214f, 180f), 12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.85f),
+                new Vector2(0f, -328f), new Vector2(214f, 127f), 12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.85f),
                 TextAlignmentOptions.Top);
 
             // 亚种是第 5 层才出现的机制，格子里写不下四项倍率 —— 悬停看这只怪具体会怎么变。
             IconTip.Attach(cell, t.Name,
-                "出场：" + LayersOf(t.Id) + "\n" +
-                (variants ? "亚种（第 5 层起 · 普通格）：\n" + VariantLines()
-                          : (t.Id == EnemyLibrary.Lord ? "首领怪不带亚种前缀" : "出场层不带亚种前缀")));
+                CombatSim.Trait(t.Id) + "\n出场：" + LayersOf(t.Id) + "\n" +
+                (variants ? "亚种（第 5 层起）：\n" + VariantLines()
+                          : "出场层不带亚种前缀"));
         }
 
         // 两行说明：第一行是层数缩放（所有怪），第二行是亚种倍率（四只回访怪）。倍率直接从 EnemyVariants 读，不手抄。
@@ -350,7 +372,7 @@ public class CodexPanel : MonoBehaviour
         for (int stage = 4; stage < 10; stage++)
         {
             if (IsCampfireLayer(stage + 1)) continue;
-            if (EnemyLibrary.IdForStage(stage) == id) return true;
+            if (EnemyLibrary.IdForStage(stage) == id || EnemyLibrary.SecondaryFor(stage) == id) return true;
         }
         return false;
     }
@@ -385,7 +407,7 @@ public class CodexPanel : MonoBehaviour
         for (int stage = 0; stage < 10; stage++)
         {
             if (IsCampfireLayer(stage + 1)) continue;
-            if (EnemyLibrary.IdForStage(stage) != id) continue;
+            if (EnemyLibrary.IdForStage(stage) != id && EnemyLibrary.SecondaryFor(stage) != id) continue;
             s += s.Length == 0 ? "L" : " / L";
             s += (stage + 1);
         }

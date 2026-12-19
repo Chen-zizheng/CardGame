@@ -9,7 +9,7 @@ using UnityEngine.UI;
 /// </summary>
 public static class BattleBackdrop
 {
-    public const string SpritePath = "Art/battle_bg";
+    public static string SpritePath => Facility.BattleArt();
     public const string ObjectName = "FutaBackdrop";
 
     public static Image Ensure(Transform anyInCanvas)
@@ -25,6 +25,16 @@ public static class BattleBackdrop
         Transform existing = canvas.transform.Find(ObjectName);
         if (existing != null) return existing.GetComponent<Image>();
 
+        // SceneBackdrop 会在场景加载时先挂背景，复用它以免不透明的旧层盖住调色与雨幕。
+        var shared = canvas.transform.Find("SceneBackdrop");
+        if (shared != null && shared.TryGetComponent<Image>(out var scene))
+        {
+            scene.color = new Color(.78f, .78f, .84f, 1f);
+            if (SpritePath == "Art/shift_reception" || SpritePath == "Art/shift_isolation")
+                ShiftRain.Attach(scene.rectTransform, 52);
+            LivingLayer.Add(scene.transform, SpritePath);
+            return scene;
+        }
         Sprite sprite = Resources.Load<Sprite>(SpritePath);
         if (sprite == null)
         {
@@ -46,9 +56,12 @@ public static class BattleBackdrop
         img.type = Image.Type.Simple;
         img.preserveAspect = false;
         img.raycastTarget = false;   // 绝不能吃掉手牌和按钮的点击
-        img.color = new Color(0.92f, 0.90f, 0.96f, 1f);
+        img.color = new Color(0.78f, 0.78f, 0.84f, 1f);
 
-        ShiftRain.Attach(rt, 52);
+        if (SpritePath == "Art/shift_reception" || SpritePath == "Art/shift_isolation")
+            ShiftRain.Attach(rt, 52);
+        go.AddComponent<FullBleedImage>();
+        LivingLayer.Add(rt, SpritePath);
         go.transform.SetAsFirstSibling();
         return img;
     }

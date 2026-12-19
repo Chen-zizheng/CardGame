@@ -133,7 +133,7 @@ public class ProloguePanel : MonoBehaviour
         skipBg.color = new Color(0.10f, 0.14f, 0.14f, 0.72f);
 
         Button skip = skipBg.gameObject.AddComponent<Button>();
-        skip.targetGraphic = skipBg;
+        BrassPlate.Fit(skip);
         skip.onClick.AddListener(Finish);
 
         TextMeshProUGUI skipLabel = NewText("SkipLabel", skipBg.transform, 16, new Color(0.86f, 0.94f, 0.90f, 0.9f), TextAlignmentOptions.Center);

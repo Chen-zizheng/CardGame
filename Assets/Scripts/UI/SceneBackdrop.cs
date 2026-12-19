@@ -11,10 +11,10 @@ public static class SceneBackdrop
     {
         { "MainMenu",              "Art/menu_bg" },
         { "CharacterSelectScene",  "Art/select_bg" },
-        { "MapScene",              "Art/map_bg" },
-        { "CampfireScene",         "Art/campfire_bg" },
-        { "ShopScene",             "Art/shop_bg" },
-        { "RewardScene",           "Art/map_bg" },
+        { "MapScene",              "Art/shift_shaft" },
+        { "CampfireScene",         "Art/shift_lounge" },
+        { "ShopScene",             "Art/shift_kiosk" },
+        { "RewardScene",           "Art/shift_shaft" },
         { "EndingScene",           "Art/end_bg" },
         { "FailScene",             "Art/end_bg" },
         { "BattleScene",           "Art/battle_bg" },
@@ -46,6 +46,9 @@ public static class SceneBackdrop
         string path;
         if (!Backgrounds.TryGetValue(sceneName, out path)) path = "Art/menu_bg";
 
+        if (sceneName == "BattleScene" || sceneName == "RewardScene") path = Facility.BattleArt();
+        if (sceneName == "FailScene" || sceneName == "EndingScene")
+            path = GameManager.Instance != null && GameManager.Instance.runWon ? (Spillway.Run.outcome==2?"Art/shift_records":"Art/shift_dawn") : "Art/shift_absence";
         Sprite sprite = LoadSprite(path);
         if (sprite == null)
         {
@@ -71,7 +74,11 @@ public static class SceneBackdrop
         img.raycastTarget = false;
         img.preserveAspect = false;
 
+        if (sceneName == "CampfireScene" || sceneName == "ShopScene" || sceneName == "RewardScene")
+            LivingLayer.Add(rt, path);
         HidePlaceholderBlocks(canvas.transform);
+        if (sceneName == "MapScene") LayeredScenery.Attach(img,false);
+        else if (sceneName != "MainMenu") go.AddComponent<FullBleedImage>();
     }
 
     private static Sprite LoadSprite(string path)
@@ -111,6 +118,9 @@ public static class SceneBackdrop
 
         foreach (Image image in canvas.GetComponentsInChildren<Image>(true))
         {
+            // 已导入的关卡原画不是场景里的占位白板。
+            if (image.name == "SceneBackdrop" && image.sprite != null &&
+                image.sprite.name.StartsWith("shift_")) continue;
             Color c = image.color;
 
             if (image.sprite == null)

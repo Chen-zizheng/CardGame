@@ -198,7 +198,7 @@ public static class MainMenuLayout
     {
         if (parent.Find("CreditLine") != null) return;
 
-        UiSkin.CreateText(parent, "CreditLine", "v1.3   交班  ·  美术致谢 game-icons.net (CC BY 3.0)",
+        UiSkin.CreateText(parent, "CreditLine", "v2.1.0   交班  ·  美术致谢 game-icons.net (CC BY 3.0)",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 36f), new Vector2(900f, 30f),
             16f, new Color(Dim.r, Dim.g, Dim.b, 0.55f));
     }
@@ -387,6 +387,7 @@ public static class CharacterSelectLayout
             if (child.sprite == null) child.color = new Color(1f, 1f, 1f, 0f);
         }
 
+        BrassPlate.Fit(btn);
         BuildArtFrame(go.transform, data);
         BuildTextPlate(go.transform, "TextPlate");
         BuildDivider(go.transform, "Divider");

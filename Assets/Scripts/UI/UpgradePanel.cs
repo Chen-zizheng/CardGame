@@ -1,184 +1,122 @@
-using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
-using UnityEngine.SceneManagement;
 using CardCombat;
+using System.Collections.Generic;
+using static SalvageLayout;
 
-/// <summary>
-/// 应急充能站的第三个选项：把牌组里的一张牌强化一档。
-/// 编辑器在这台机器上起不来（Tuxedo 加密狗），所以整个面板是运行时用代码搭的，
-/// 不依赖场景里任何预制体 —— 和天赋弹窗、事件弹窗同一套做法。
-/// </summary>
-public class UpgradePanel : MonoBehaviour
+// Both services operate on an exact deck index. Selecting a card is reversible.
+public sealed class UpgradePanel : MonoBehaviour
 {
-    private const float PanelW = 1180f;
-    private const float HeaderH = 210f;
-    private const float BottomPad = 40f;
-    private const int Cols = 4;
-    private const float CellW = 264f;
-    private const float CellH = 76f;
-    private const float StepX = 276f;
-    private const float StepY = 90f;
-
-    private RectTransform _panel;
-    private Transform _grid;
-
-    public static void Open()
+    internal static GameObject Open(Transform canvas,bool enhance,int cost,System.Action<GameObject,int,CardData> commit)
     {
-        if (GameManager.Instance == null) return;
-        if (FindObjectOfType<UpgradePanel>() != null) return;
-
-        Transform canvas = FindCanvas();
-        if (canvas == null)
-        {
-            Debug.LogWarning("[强化] 没找到 Canvas");
-            return;
-        }
-
-        GameObject root = new GameObject("UpgradePanel", typeof(RectTransform), typeof(Image), typeof(UpgradePanel));
-        root.transform.SetParent(canvas, false);
-        root.transform.SetAsLastSibling();
-        RectTransform rootRt = root.GetComponent<RectTransform>();
-        rootRt.anchorMin = Vector2.zero;
-        rootRt.anchorMax = Vector2.one;
-        rootRt.offsetMin = Vector2.zero;
-        rootRt.offsetMax = Vector2.zero;
-
-        Image scrim = root.GetComponent<Image>();
-        scrim.color = new Color(0.012f, 0.012f, 0.018f, 0.88f);
-        scrim.raycastTarget = true;
-
-        UpgradePanel self = root.GetComponent<UpgradePanel>();
-        self.Build(root.transform);
+        var shade=UiSkin.CreatePanel(canvas,"Workbench",new Color(.01f,.04f,.05f,.75f));
+        shade.raycastTarget=true;
+        var ui=shade.gameObject.AddComponent<UpgradePanel>();
+        ui.Build(enhance,cost,commit);
+        return shade.gameObject;
     }
 
-    private static Transform FindCanvas()
+    System.Action refresh;
+    internal void SyncFunds()=>refresh?.Invoke();
+    void Build(bool enhance,int cost,System.Action<GameObject,int,CardData> commit)
     {
-        Canvas[] canvases = FindObjectsOfType<Canvas>();
-        Transform best = null;
-        int bestOrder = int.MinValue;
-        for (int i = 0; i < canvases.Length; i++)
+        var gm=GameManager.Instance;
+        var page=Surface(transform,"Tools");
+        var p=Box(page,"Table",0,0,1560,911);
+        InstrumentFace.Add(p,InstrumentFace.Style.Readout,Green);
+        Label(p,"Title",enhance?"工作台    /    强化卡牌":"回收箱    /    移除卡牌",-411,382,637,73,37,Gold,TextAlignmentOptions.Left);
+        var policy=Label(p,"Cost",cost==0?"免费整备    ·    不消耗补给点":
+            "追加整备    ·    支付 "+cost+" 点    ·    余 "+(gm.currentGold-cost)+" 点",351,383,736,55,24,Green,TextAlignmentOptions.Right);
+        Rail(p,0,327,1455,Brass);
+        Plate(p,"Divider",142,-34,1,642,Brass);
+        var clip=Plate(p,"BenchScroll",-294,-6,831,591,Color.clear);
+        clip.raycastTarget=true;
+        clip.gameObject.AddComponent<RectMask2D>();
+        var scroll=clip.gameObject.AddComponent<ScrollRect>();
+        scroll.horizontal=false;
+        scroll.scrollSensitivity=82;
+        scroll.movementType=ScrollRect.MovementType.Clamped;
+        scroll.viewport=clip.rectTransform;
+        var content=Box(clip.transform,"Inventory",0,0,831,Mathf.Max(591,(gm.playerDeck.Count+3)/4*288+8));
+        content.anchorMin=content.anchorMax=content.pivot=new Vector2(.5f,1);
+        scroll.content=content;
+        var preview=Box(p,"Preview",430,113,548,337);
+        var text=Label(p,"Result","",430,-105,522,126,24,UiSkin.Ink);
+        var cancel=Key(p,"CancelWork","返回休息室",430,-364,344,61,23);
+        cancel.onClick.AddListener(()=>CampfireController.Dismiss());
+        var ok=Key(p,"AcceptWork",enhance?"确认强化":"确认移除",430,-264,344,73,25);
+        UiSkin.StyleButton(ok,25,enhance?Gold:new Color32(255,157,129,255),Gold,Deep);
+        ok.interactable=false;
+        int selected=-1;
+        refresh=()=>{
+            int remaining=gm.currentGold-cost;
+            ok.interactable=selected>=0 && remaining>=0;
+            if(cost>0)policy.text=remaining<0?"还差 "+(-remaining)+" 点    ·    按 M 打开股市":
+                "追加整备    ·    支付 "+cost+" 点    ·    余 "+remaining+" 点";
+        };
+        CardData original=null;
+        FiledCard pinned=null;
+        void Inspect(FiledCard picked,int index)
         {
-            Canvas c = canvases[i];
-            if (c == null || !c.isActiveAndEnabled) continue;
-            if (c.renderMode == RenderMode.ScreenSpaceOverlay && c.isRootCanvas) return c.transform;
-            if (c.sortingOrder > bestOrder)
+            if(pinned)pinned.Pin(false);
+            pinned=picked;
+            pinned.Pin(true);
+            selected=index;
+            original=gm.playerDeck[index];
+            var def=DeckNotes.Resolve(original);
+            foreach(Transform child in preview){child.gameObject.SetActive(false);Destroy(child.gameObject);}
+            void Example(CardDef d,float x)
             {
-                bestOrder = c.sortingOrder;
-                best = c.transform;
+                var sample=FiledCard.Add(preview,d,1.22f);
+                sample.Face.anchoredPosition=new Vector2(x,0);
+                sample.GetComponent<CanvasGroup>().blocksRaycasts=false;
             }
-        }
-        return best;
-    }
-
-    private void Build(Transform root)
-    {
-        List<CardData> deck = GameManager.Instance.playerDeck;
-        if (deck == null) deck = new List<CardData>();
-        int rows = Mathf.Max(1, Mathf.CeilToInt(deck.Count / (float)Cols));
-        float gridH = rows * StepY;
-        float panelH = HeaderH + gridH + BottomPad;
-
-        GameObject panelObj = new GameObject("Panel", typeof(RectTransform), typeof(Image));
-        panelObj.transform.SetParent(root, false);
-        RectTransform prt = panelObj.GetComponent<RectTransform>();
-        prt.anchorMin = new Vector2(0.5f, 0.5f);
-        prt.anchorMax = new Vector2(0.5f, 0.5f);
-        prt.pivot = new Vector2(0.5f, 0.5f);
-        prt.sizeDelta = new Vector2(PanelW, panelH);
-        prt.anchoredPosition = Vector2.zero;
-        Image pimg = panelObj.GetComponent<Image>();
-        UiSkin.Frame(pimg, new Color(0.046f, 0.050f, 0.076f, 0.99f), new Color(0.72f, 0.90f, 0.86f, 0.32f), 2, 18);
-        pimg.type = Image.Type.Sliced;
-        _panel = prt;
-
-        UiSkin.CreateText(prt, "Kicker", "处置科 · 强化台",
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -32f), new Vector2(600f, 24f),
-            14f, new Color(0.62f, 0.86f, 0.80f), TextAlignmentOptions.Center);
-
-        UiSkin.CreateText(prt, "Title", "强化一张牌",
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -66f), new Vector2(900f, 52f),
-            38f, UiSkin.Ink, TextAlignmentOptions.Center);
-
-        UiSkin.CreateText(prt, "Sub", "强化持续到本局结束，每张牌限一次",
-            new Vector2(0.5f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -122f), new Vector2(900f, 26f),
-            16f, new Color(0.64f, 0.72f, 0.72f), TextAlignmentOptions.Center);
-
-        Button close = UiSkin.CreateButton(prt, "Close", "×",
-            new Vector2(1f, 1f), new Vector2(1f, 1f), new Vector2(-34f, -34f), new Vector2(52f, 52f), 26f);
-        close.onClick.AddListener(Close);
-
-        GameObject gridObj = new GameObject("Grid", typeof(RectTransform));
-        gridObj.transform.SetParent(prt, false);
-        RectTransform grt = gridObj.GetComponent<RectTransform>();
-        grt.anchorMin = new Vector2(0.5f, 1f);
-        grt.anchorMax = new Vector2(0.5f, 1f);
-        grt.pivot = new Vector2(0.5f, 1f);
-        grt.sizeDelta = new Vector2(StepX * Cols, gridH);
-        grt.anchoredPosition = new Vector2(0f, -HeaderH);
-        _grid = gridObj.transform;
-
-        BuildCards();
-    }
-
-    private void BuildCards()
-    {
-        for (int i = _grid.childCount - 1; i >= 0; i--) Destroy(_grid.GetChild(i).gameObject);
-
-        List<CardData> deck = GameManager.Instance.playerDeck;
-        for (int i = 0; i < deck.Count; i++)
-        {
-            CardData data = deck[i];
-            if (data == null) continue;
-
-            string baseId = string.IsNullOrEmpty(data.id) ? CardLibrary.MapChinese(data.cardName) : data.id;
-            bool already = CardLibrary.IsUpgraded(baseId);
-            string label = already ? (data.cardName + "（已强化）") : data.cardName;
-            string preview = already ? "—" : PreviewText(baseId);
-
-            int col = i % Cols;
-            int row = i / Cols;
-            float x = (col - (Cols - 1) * 0.5f) * StepX;
-            float y = -row * StepY;
-
-            Button btn = UiSkin.CreateButton(_grid, "Card_" + i, "", new Vector2(0.5f, 1f),
-                new Vector2(0.5f, 1f), new Vector2(x, y), new Vector2(CellW, CellH), 18f);
-            btn.GetComponent<Image>().raycastTarget = true;
-
-            // CreateButton 自带一个居中的 Label，这里关掉，自己排两行（名字 + 变化量）。
-            Transform label0 = btn.transform.Find("Label");
-            if (label0 != null) label0.gameObject.SetActive(false);
-
-            TextMeshProUGUI name = UiSkin.CreateText(btn.transform, "Name", label,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(16f, 12f), new Vector2(CellW - 28f, 26f),
-                18f, UiSkin.Ink, TextAlignmentOptions.Left);
-
-            TextMeshProUGUI info = UiSkin.CreateText(btn.transform, "Info", preview,
-                new Vector2(0f, 0.5f), new Vector2(0f, 0.5f), new Vector2(16f, -13f), new Vector2(CellW - 28f, 22f),
-                13.5f, new Color(0.62f, 0.86f, 0.80f), TextAlignmentOptions.Left);
-
-            if (already)
+            if(enhance)
             {
-                btn.interactable = false;
-                name.color = new Color(0.52f, 0.58f, 0.58f);
-                info.text = "已经强化过了";
-                info.color = new Color(0.46f, 0.52f, 0.52f);
-                continue;
+                Example(def,-145);
+                Example(CardLibrary.GetUpgraded(def.Id),145);
+                Label(preview,"Arrow","→",0,0,59,80,40,Gold);
+                text.text=PreviewText(def.Id);
             }
-
-            int captured = i;
-            btn.onClick.AddListener(() => Pick(captured));
+            else
+            {
+                Example(def,0);
+                int n=DeckNotes.Count(gm,c=>c.Id==def.Id);
+                text.text="移除一张「"+def.Name+"」后，这种牌还剩 "+(n-1)+" 张。\n牌组  "+gm.playerDeck.Count+"  →  "+(gm.playerDeck.Count-1)+" 张";
+            }
+            SyncFunds();
         }
+        ok.onClick.AddListener(()=>{if(selected>=0)commit(gameObject,selected,original);});
+        for(int i=0;i<gm.playerDeck.Count;i++)
+        {
+            int index=i;
+            var def=DeckNotes.Resolve(gm.playerDeck[i]);
+            if(def==null)continue;
+            var print=FiledCard.Add(content,def,1.08f);
+            print.name="WorkCard"+i;
+            print.Face.anchorMin=print.Face.anchorMax=new Vector2(.5f,1);
+            print.Face.anchoredPosition=new Vector2((i%4-1.5f)*202,-148-(i/4)*288);
+            bool selectable=enhance?!CardLibrary.IsUpgraded(def.Id):gm.playerDeck.Count>1;
+            print.Button.interactable=selectable;
+            if(!selectable){print.GetComponent<CanvasGroup>().alpha=.47f;continue;}
+            print.Button.onClick.AddListener(()=>Inspect(print,index));
+        }
+        text.text=enhance?"选择左侧一张未强化的牌，查看强化前后效果。":"选择左侧一张牌，确认后从本局牌组中移除。";
+        var icon=Plate(preview,"Station",0,0,147,147,Gold);
+        icon.sprite=UiSkin.LoadSprite(enhance?"Art/Relics/gloves":"Art/Relics/bucket");
+        icon.preserveAspect=true;
+        Label(p,"ScrollGuide","共 "+gm.playerDeck.Count+" 张"+(gm.playerDeck.Count>8?"     ·     滚轮或拖动查看更多":""),-299,-375,709,55,22,Grey);
     }
 
-    /// <summary>把"这张牌强化后会变多少"写成一行，别让玩家去猜。</summary>
     private static string PreviewText(string id)
     {
         CardDef a = CardLibrary.Get(id);
         CardDef b = CardLibrary.GetUpgraded(id);
         if (a == null || b == null) return "";
 
+        string special = CardLibrary.TimeUpgrade(id);
+        if (special != null) return special;
         List<string> parts = new List<string>();
         if (b.Damage != a.Damage)
         {
@@ -195,29 +133,5 @@ public class UpgradePanel : MonoBehaviour
             parts.Add("回收倍率 " + (a.GaugeDamagePercent / 100f).ToString("0.##") + " → " + (b.GaugeDamagePercent / 100f).ToString("0.##"));
 
         return parts.Count == 0 ? "强化后数值不变" : string.Join(" · ", parts.ToArray());
-    }
-
-    private void Pick(int index)
-    {
-        GameManager gm = GameManager.Instance;
-        if (gm == null || gm.playerDeck == null || index < 0 || index >= gm.playerDeck.Count) return;
-
-        CardData data = gm.playerDeck[index];
-        string baseId = string.IsNullOrEmpty(data.id) ? CardLibrary.MapChinese(data.cardName) : data.id;
-        if (CardLibrary.IsUpgraded(baseId)) return;
-
-        CardData upgraded = DeckFactory.FromId(CardLibrary.UpgradeOf(baseId));
-        if (upgraded == null) return;
-
-        gm.playerDeck[index] = upgraded;
-        Debug.Log("[强化] " + data.cardName + " → " + upgraded.cardName);
-        SaveSystem.Save();
-        Close();
-        SceneManager.LoadScene("MapScene");
-    }
-
-    private void Close()
-    {
-        Destroy(gameObject);
     }
 }

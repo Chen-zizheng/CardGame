@@ -1,3 +1,6 @@
+using CardCombat;
+using DG.Tweening;
+using static SalvageLayout;
 using UnityEngine;
 using UnityEngine.UI;
 using TMPro;
@@ -24,166 +27,262 @@ public class CampfireController : MonoBehaviour
     public GameObject cardViewPrefab;       // 卡牌预制体
     public Button cancelRemoveButton;       // 取消删牌的按钮
 
-    private List<GameObject> spawnedCards = new List<GameObject>();
-    private Button upgradeButton;
+    static int Overtime=>80+MarketSystem.Offset("ore");
+    int actions;
+    bool leaving;
+    GameManager gm;
+    Transform canvas;
+    RectTransform page,art;
+    Button sofa,bench,bin,leave;
+    TextMeshProUGUI wallet,policy,notice;
+    static CampfireController current;
+    GameObject modal;
+    readonly List<System.Action> align=new List<System.Action>();
+    int Price => actions==0?0:Overtime;
+    int Heal => Mathf.Clamp(gm.playerMaxHp-gm.currentPlayerHp,0,Mathf.RoundToInt(gm.playerMaxHp*RestHealPercent));
+    bool Ready => !leaving && !PauseMenu.IsOpen && !DeckLedger.IsOpen && modal==null;
+    string Cost => actions==0?"本次免费":"支付 "+Overtime+" 补给点";
 
-    private void Start()
+    void Start()
     {
-        UpdateStatusText();
+        current=this;
+        gm=GameManager.Instance;
+        canvas=statusText.canvas.transform;
+        art=canvas.Find("SceneBackdrop") as RectTransform;
+        foreach(var old in new Component[]{statusText,restButton,removeCardButton,leaveButton})
+            if(old)old.gameObject.SetActive(false);
+        if(removeCardPanel)removeCardPanel.SetActive(false);
+        page=Surface(canvas,"Lounge");
+        var sign=Box(page,"Log", -504,396,612,174);
+        InstrumentFace.Add(sign,InstrumentFace.Style.Readout,Green);
+        int floor=MapManager.Instance?MapManager.Instance.VisitedDepth:3;
+        Label(sign,"Heading","B"+floor.ToString("00")+"    /    夜班休息室",0,45,541,52,30,Gold);
+        wallet=Label(sign,"Wallet","",0,-3,581,40,24,UiSkin.Ink);
+        policy=Label(sign,"Policy","",0,-48,571,38,21,Green);
+        Key(page,"RoomDeck","随身牌库",698,427,205,59,23).onClick.AddListener(()=>{
+            if(Ready)DeckLedger.Open(canvas,"返回休息室");
+        });
 
-        restButton.onClick.AddListener(OnRest);
-        removeCardButton.onClick.AddListener(OpenRemoveCardPanel);
-        leaveButton.onClick.AddListener(OnLeave);
-
-        if (cancelRemoveButton != null)
-            cancelRemoveButton.onClick.AddListener(CloseRemoveCardPanel);
-
-        // 初始隐藏删牌面板
-        if (removeCardPanel != null)
-            removeCardPanel.SetActive(false);
-
-        ApplyCampfireLayout();
-        EnsureUpgradeButton();
+        Key(page,"RoomMarket","股市   M",481,427,193,59,23).onClick.AddListener(()=>{
+            if(Ready)MarketPanel.Open(canvas);
+        });
+        sofa=Mark("Sofa","沙发",.174f,.337f,0,125,295,58,()=>ConfirmRest());
+        bench=Mark("Bench","工作台  ·  强化",.833f,.438f,-34,107,277,59,()=>Choose(true));
+        bin=Mark("Bin","回收箱  ·  移除",.758f,.237f,14,-85,277,58,()=>Choose(false));
+        Mark("Radio","收音机",.404f,.488f,-22,103,159,51,()=>Read(false));
+        Mark("Records","查阅档案",.851f,.697f,-174,29,181,51,()=>Read(true));
+        leave=Key(page,"LeaveRoom","离开休息室",661,-445,278,65,24);
+        leave.onClick.AddListener(()=>{
+            if(!Ready)return;
+            leaving=true;
+            SceneManager.LoadScene("MapScene");
+        });
+        var msg=Box(page,"LogLine",-90,-435,1010,91);
+        Afterglow.Behind(msg,1377,202);
+        notice=Label(msg,"Notice","",0,0,1044,74,24,UiSkin.Ink);
+        Refresh("沙发、工作台、回收箱任选一处。听广播和查档案不占次数。");
     }
 
-    /// <summary>
-    /// 第三个选项"强化一张牌"是运行时加出来的：场景里只有三个按钮，编辑器又起不来，
-    /// 所以复用 UiSkin 的按钮工厂，把第四个按钮挂在同一张画布上，位置交给 StyleCampfireButton。
-    /// </summary>
-    private void EnsureUpgradeButton()
+    // Follow the original painting's cover crop when the window changes aspect ratio.
+    void LateUpdate()
     {
-        if (upgradeButton != null) return;
-
-        Transform parent = statusText != null ? statusText.transform.parent : transform;
-        if (parent == null) return;
-
-        upgradeButton = UiSkin.CreateButton(parent, "UpgradeButton", "强化一张牌",
-            new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 252f), new Vector2(340f, 72f), 26f);
-        upgradeButton.onClick.AddListener(() => UpgradePanel.Open());
-        StyleCampfireButton(upgradeButton, 252f);
+        foreach(var place in align)place();
     }
 
-    // 营火界面本来只有一行橘色文字和三个默认色按钮，黑底上飘着，很荒芜。
-    // 这里给它一套固定版式：居中标题 + 三个米白按钮竖排 + 左上血量。
-    private void ApplyCampfireLayout()
+    Button Mark(string name,string label,float u,float v,int dx,int dy,int width,int height,System.Action action)
     {
-        if (statusText != null)
-        {
-            statusText.fontSize = 40f;
-            statusText.enableAutoSizing = false;
-            statusText.alignment = TextAlignmentOptions.Center;
-            statusText.color = UiSkin.Ink;
-            RectTransform rt = statusText.rectTransform;
-            rt.anchorMin = new Vector2(0.5f, 1f);
-            rt.anchorMax = new Vector2(0.5f, 1f);
-            rt.pivot = new Vector2(0.5f, 1f);
-            rt.sizeDelta = new Vector2(1100f, 130f);
-            rt.anchoredPosition = new Vector2(0f, -150f);
-        }
-
-        // 四个按钮竖排：回血 / 强化 / 精简 / 离开。间距 84，最下面那个离底边 84。
-        StyleCampfireButton(restButton, 336f);
-        StyleCampfireButton(upgradeButton, 252f);
-        StyleCampfireButton(removeCardButton, 168f);
-        StyleCampfireButton(leaveButton, 84f);
-
-        UpdateRestLabel();
+        var line=Plate(page,"Leader",0,0,1,1,Gold).rectTransform;
+        var dot=Plate(page,name+"Pin",0,0,27,27,Gold);
+        UiSkin.Circle(dot,Gold);
+        UiSkin.Circle(Plate(dot.transform,"Rim",0,0,22,22,Deep),Deep);
+        UiSkin.Circle(Plate(dot.transform,"Pin",0,0,10,10,Gold),Gold);
+        var light=Plate(dot.transform,"Lamp",0,0,117,117,new Color(1,.79f,.39f,.66f));
+        light.sprite=CardMotes.SoftSprite();
+        if(LivingLayer.Enabled)light.DOFade(.22f,1.42f).SetLoops(-1,LoopType.Yoyo).SetLink(gameObject);
+        var hit=Plate(page,name+"Object",0,0,width*.79f,108,Color.clear);
+        hit.raycastTarget=true;
+        var button=Key(page,name,label,0,0,width,height,22);
+        button.onClick.AddListener(()=>{if(Ready)action();});
+        var obj=hit.gameObject.AddComponent<Button>();
+        obj.transition=Selectable.Transition.None;
+        obj.navigation=new Navigation{mode=Navigation.Mode.None};
+        obj.onClick.AddListener(()=>{if(button.IsInteractable() && Ready)action();});
+        var rect=(RectTransform)button.transform;
+        align.Add(()=>{
+            var view=art?art.rect.size:new Vector2(1920,1080);
+            Vector2 point=Vector2.Scale(view,new Vector2(u-.5f,v-.5f));
+            if(art)point=page.InverseTransformPoint(art.TransformPoint(point));
+            point.x=Mathf.Clamp(point.x,-790,790);
+            point.y=Mathf.Clamp(point.y,-331,326);
+            dot.rectTransform.anchoredPosition=hit.rectTransform.anchoredPosition=point;
+            var at=new Vector2(Mathf.Clamp(point.x+dx,-803+width*.5f,803-width*.5f),Mathf.Clamp(point.y+dy,-339,334));
+            rect.anchoredPosition=at;
+            var delta=at-point;
+            line.anchoredPosition=(point+at)*.5f;
+            line.sizeDelta=new Vector2(delta.magnitude,2);
+            line.localRotation=Quaternion.Euler(0,0,Mathf.Atan2(delta.y,delta.x)*Mathf.Rad2Deg);
+        });
+        return button;
     }
 
-    /// <summary>「休息」的按钮上直接写清楚能回多少 —— 这个数字以前只写在 Debug.Log 里。</summary>
-    private void UpdateRestLabel()
+    System.Action syncRest;
+    public static MarketPanel.Order CurrentBill()
     {
-        if (restButton == null || GameManager.Instance == null) return;
-        int heal = Mathf.RoundToInt(GameManager.Instance.playerMaxHp * RestHealPercent);
-        TextMeshProUGUI label = restButton.GetComponentInChildren<TextMeshProUGUI>(true);
-        if (label != null) label.text = "休息 · 最多回复 " + heal + " 点生命";
-    }
-
-    private void StyleCampfireButton(Button button, float y)
-    {
-        if (button == null) return;
-
-        RectTransform rt = button.GetComponent<RectTransform>();
-        if (rt == null) return;
-        rt.anchorMin = new Vector2(0.5f, 0f);
-        rt.anchorMax = new Vector2(0.5f, 0f);
-        rt.pivot = new Vector2(0.5f, 0f);
-        rt.sizeDelta = new Vector2(340f, 72f);
-        rt.anchoredPosition = new Vector2(0f, y);
-
-        UiSkin.StyleButton(button, 26f);
-    }
-
-    private void UpdateStatusText()
-    {
-        if (GameManager.Instance != null)
-        {
-            // 营火 = 设施里的「夜班休息室」。世界观名词换掉，机制一个字没改。
-            statusText.text = $"夜班休息室\n生命 {GameManager.Instance.currentPlayerHp} / {GameManager.Instance.playerMaxHp}";
-        }
-    }
-
-    private void OnRest()
-    {
-        if (GameManager.Instance != null)
-        {
-            int healAmount = Mathf.RoundToInt(GameManager.Instance.playerMaxHp * RestHealPercent);
-            GameManager.Instance.currentPlayerHp = Mathf.Min(GameManager.Instance.playerMaxHp, GameManager.Instance.currentPlayerHp + healAmount);
-
-            Debug.Log($"休息恢复了 {healAmount} 点生命。");
-            OnLeave(); // 休息完直接离开
-        }
-    }
-
-    private void OpenRemoveCardPanel()
-    {
-        if (removeCardPanel != null) removeCardPanel.SetActive(true);
-
-        // 1. 先清理旧的卡牌UI
-        foreach (var card in spawnedCards) Destroy(card);
-        spawnedCards.Clear();
-
-        if (GameManager.Instance == null) return;
-
-        // 2. 遍历生成玩家当前拥有的所有卡牌
-        foreach (CardData cardData in GameManager.Instance.playerDeck)
-        {
-            GameObject cardObj = Instantiate(cardViewPrefab, cardGridParent);
-            CardView cardView = cardObj.GetComponent<CardView>();
-
-            if (cardView != null)
-            {
-                cardView.SetCardData(cardData);
-                cardView.SetCardInteractable(true); // 允许点击
-
-                // 【核心逻辑】绑定点击事件：点击即删除这张卡
-                cardView.cardButton.onClick.RemoveAllListeners();
-                cardView.cardButton.onClick.AddListener(() => RemoveCardConfirm(cardData));
+        var room=current;
+        if(!room || room.leaving || !room.wallet)return null;
+        return new MarketPanel.Order{
+            back="返回休息室",name="追加整备",price=room.actions==1?Overtime:0,
+            refresh=()=>{
+                if(!room)return;
+                room.Refresh("当前可用 "+room.gm.currentGold+" 补给点");
+                if(!room.modal)return;
+                room.syncRest?.Invoke();
+                room.modal.GetComponent<UpgradePanel>()?.SyncFunds();
             }
-            spawnedCards.Add(cardObj);
-        }
+        };
+    }
+    void Refresh(string line)
+    {
+        wallet.text="生命  "+gm.currentPlayerHp+" / "+gm.playerMaxHp+"       补给点  "+gm.currentGold;
+        policy.text=actions==0?"首次免费    ·    矿价计费，追加  "+Overtime+" 点":
+            actions==1?"免费已用    ·    矿价计费，追加  "+Overtime+" 点":"两次整备已完成";
+        bool usable=actions<2 && gm.currentGold>=Price;
+        sofa.interactable=usable && Heal>0;
+        sofa.GetComponentInChildren<TextMeshProUGUI>().text=Heal==0?"沙发  ·  生命已满":"沙发  ·  恢复 "+Heal+" 生命";
+        bench.interactable=usable && gm.playerDeck.Exists(c=>c!=null && !CardLibrary.IsUpgraded(DeckNotes.Resolve(c)?.Id));
+        bin.interactable=usable && gm.playerDeck.Count>1;
+        if(actions>0) UiSkin.StyleButton(leave,24,Gold,Gold,Deep);
+        notice.text=line+(actions==1 && !usable?"    ·    追加还差 "+(Overtime-gm.currentGold)+" 点":"");
     }
 
-    private void CloseRemoveCardPanel()
+    public static bool Dismiss()
     {
-        if (removeCardPanel != null) removeCardPanel.SetActive(false);
+        if(!current || !current.modal)return false;
+        current.modal.SetActive(false);
+        Destroy(current.modal);
+        current.modal=null;
+        current.syncRest=null;
+        return true;
     }
 
-    private void RemoveCardConfirm(CardData cardToRemove)
+    void ConfirmRest()
     {
-        if (GameManager.Instance != null)
+        if(!sofa.IsInteractable())return;
+        var bg=UiSkin.CreatePanel(canvas,"Rest",new Color(.01f,.025f,.03f,.52f));
+        bg.raycastTarget=true;
+        modal=bg.gameObject;
+        var p=Box(Surface(bg.transform,"Preview"),"Sleep",250,0,778,410);
+        InstrumentFace.Add(p,InstrumentFace.Style.Readout,Green);
+        Label(p,"Hint","沙发    /    "+Cost,0,132,682,42,24,Gold);
+        Label(p,"PreviewHp","生命  "+gm.currentPlayerHp+"  →  "+(gm.currentPlayerHp+Heal),0,49,663,75,47,UiSkin.Ink);
+        var left=Label(p,"Remaining","",0,-26,684,44,23,Green);
+        Key(p,"CancelRest","再看看",-169,-124,263,63,23).onClick.AddListener(()=>Dismiss());
+        var confirm=Key(p,"AcceptRest","休息一会",169,-124,263,63,23);
+        UiSkin.StyleButton(confirm,23,Gold,Gold,Deep);
+        int visit=actions;
+        syncRest=()=>{
+            int balance=gm.currentGold-Price;
+            left.text=balance<0?"还差 "+(-balance)+" 点    ·    按 M 打开股市":
+                "恢复 "+Heal+" 点生命    ·    剩余 "+balance+" 补给点";
+            confirm.interactable=balance>=0;
+        };
+        syncRest();
+        confirm.onClick.AddListener(()=>Commit(visit,bg.gameObject,-1,null,false));
+    }
+
+    void Choose(bool enhance)
+    {
+        if(!(enhance?bench:bin).IsInteractable())return;
+        int visit=actions;
+        modal=UpgradePanel.Open(canvas,enhance,Price,(window,index,card)=>Commit(visit,window,index,card,enhance));
+    }
+
+    void Commit(int visit,GameObject window,int index,CardData original,bool enhance)
+    {
+        if(!window || window!=modal || leaving || visit!=actions || actions>=2 || gm.currentGold<Price || PauseMenu.IsOpen)return;
+        int hp=gm.currentPlayerHp;
+        string result;
+        if(index<0)
         {
-            // 从全局牌库中永久移除这张卡牌！
-            GameManager.Instance.playerDeck.Remove(cardToRemove);
-            Debug.Log($"【精简牌库】成功删除了卡牌: {cardToRemove.cardName}");
+            if(Heal<=0)return;
+            result="休息完毕    ·    生命 +"+Heal;
+            gm.currentPlayerHp+=Heal;
         }
-
-        // 删牌��于消耗篝火的操作，删完直接离开篝火
-        OnLeave();
+        else
+        {
+            if(index>=gm.playerDeck.Count || gm.playerDeck[index]!=original)return;
+            var def=DeckNotes.Resolve(original);
+            if(def==null)return;
+            if(enhance)
+            {
+                if(CardLibrary.IsUpgraded(def.Id))return;
+                var next=DeckFactory.FromId(CardLibrary.UpgradeOf(def.Id));
+                if(next==null)return;
+                gm.playerDeck[index]=next;
+                result="强化完成    ·    "+next.cardName;
+            }
+            else
+            {
+                if(gm.playerDeck.Count<=1)return;
+                gm.playerDeck.RemoveAt(index);
+                result="已移除「"+def.Name+"」    ·    剩余 "+gm.playerDeck.Count+" 张";
+            }
+        }
+        int spent=Price;
+        gm.currentGold-=spent;
+        Dismiss();
+        if(!SaveSystem.Save())
+        {
+            gm.currentPlayerHp=hp;
+            gm.currentGold+=spent;
+            if(index>=0)
+            {
+                if(enhance)gm.playerDeck[index]=original;
+                else gm.playerDeck.Insert(index,original);
+            }
+            Refresh("存档未写入，已取消整备");
+            return;
+        }
+        actions++;
+        Refresh(result+(spent==0?"    ·    免费":"    ·    支付 "+spent+" 点"));
+        if(BattleAudio.Instance)BattleAudio.Instance.Play(index<0?"card_heal":"print",.73f);
+        if(art && LivingLayer.Enabled)
+        {
+            art.DOKill();
+            art.localScale=Vector3.one;
+            art.DOScale(1.035f,.46f).SetLoops(2,LoopType.Yoyo).SetEase(Ease.InOutSine).SetLink(gameObject);
+        }
     }
 
-    private void OnLeave()
+    void Read(bool archive)
     {
-        SceneManager.LoadScene("MapScene");
+        int floor=MapManager.Instance?MapManager.Instance.VisitedDepth:3;
+        var c=Vector2.one*.5f;
+        var shade=UiSkin.CreatePanel(canvas,"Log",new Color(.01f,.035f,.04f,.46f));
+        shade.raycastTarget=true;
+        modal=shade.gameObject;
+        var page=Box(Surface(shade.transform,"Reading"),"Paper",archive?-245:300,0,882,624);
+        InstrumentFace.Add(page,InstrumentFace.Style.Readout,Gold);
+        Rail(page,0,139,698,Brass);
+        if(BattleAudio.Instance)BattleAudio.Instance.Play(archive?"print":"dial_Copy",.45f);
+        string voice = floor <= 3 ? "「请把雨伞留在前台。它们听见伞尖滴水，\n就以为今晚能出去了。」" :
+            floor <= 6 ? "「六层收到。今天孵出来的那批，\n还没教过，就都会说‘下班’。」" :
+            "「门没锁。敲两下吧。\n不然它们以为，又是我一个人回来。」";
+        if(floor==9 && Spillway.Run!=null)
+        {
+            if(Spillway.Run.outcome==1)voice="「九层收到。那群小家伙游得真快。\n你先上去，我在这里帮它们扶着闸门。」";
+            if(Spillway.Run.outcome==2)voice="「听见了。别掐掉录音，\n我们等这次点名，已经等了好几年。」";
+        }
+        if(floor<9)voice+="\n\n市场快讯    /    "+MarketSystem.Bulletin(1)+"\n"+MarketSystem.Bulletin(2);
+        else if(!string.IsNullOrEmpty(MarketSystem.Letter))voice+="\n\n"+MarketSystem.Letter;
+        string intel = floor <= 3 ? "五层收容室缺氧，开场少 1 点灵能。\n从四层战斗通道可前往夜间小卖部。\n蛾粉跌价时，店里的牌也会便宜。" :
+            floor <= 6 ? "七层的旧钟只能启动一次。\n校时之前，先排好八格的动作。\n八层收容室低温，每 5 格才抽一张牌。" :
+            "十层没有打卡机。\n值守员的交班记录，每一页都写着同一句。\n「带它们去天台。十分钟就好。」";
+        if (MapManager.Instance != null && !MapManager.Instance.GetNodesByLayer(6).Exists(n=>n.nodeType==MapNodeType.ClockRoom))
+            intel = "这份记录早于设施改造。沿原有路线行动。\n精英收容室的异常情况可在进门前确认。";
+        UiSkin.CreateText(page,"Title",archive ? "值班档案" : "夜班广播",c,c,new Vector2(0,200),new Vector2(710,70),42,UiSkin.Ink);
+        var body=UiSkin.CreateText(page,"Body",archive ? intel : voice,c,c,Vector2.zero,new Vector2(756,274),25,UiSkin.Mint);
+        body.enableAutoSizing=true;body.fontSizeMin=19;body.fontSizeMax=25;body.lineSpacing=10;
+        UiSkin.CreateButton(page,"Close","放回去",c,c,new Vector2(0,-222),new Vector2(288,68),23).onClick.AddListener(()=>Dismiss());
     }
 }

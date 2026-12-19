@@ -22,7 +22,10 @@ public class PauseMenu : MonoBehaviour
     private GameObject overlay;
     private GameObject mainView;
     private GameObject settingsView;
+    private DisplayOptions display;
     private bool isOpen;
+    public static bool MenuVisible=>Instance != null && Instance.isOpen;
+    public static bool IsOpen=>MenuVisible || MarketPanel.IsOpen;
     private float savedTimeScale = 1f;
     private string panelTitle = "暂停";
     private string panelKicker = "PAUSED";
@@ -73,8 +76,19 @@ public class PauseMenu : MonoBehaviour
         // ESC 是全局唯一的"回到菜单"入口：地图角落里那颗"主菜单"按钮已经删掉了，
         // 两条路都能回主菜单只会让人不知道该按哪个。
         // 主菜单和失败屏自己就有设置/退出，再叠一层暂停面板只是把同一件事做第二遍。
+        if(Input.GetKeyDown(KeyCode.M) && (!isOpen || mainView && mainView.activeInHierarchy))
+        {
+            MarketPanel.Toggle();
+            return;
+        }
         if (!Input.GetKeyDown(KeyCode.Escape)) return;
+        if (MarketPanel.Dismiss()) return;
+        if (isOpen && display && display.Revert()) return;
         if (isOpen) { Close(true); return; }
+        if (DeckLedger.Dismiss()) return;
+        if (CampfireController.Dismiss()) return;
+        if (NightCounter.Dismiss()) return;
+        if (PumpRoom.Dismiss()) return;
         if (!EscMakesSenseHere(SceneManager.GetActiveScene().name)) return;
         Open();
 #endif
@@ -175,16 +189,41 @@ public class PauseMenu : MonoBehaviour
         Wire(made, "Resume", () => Close(true));
         Wire(made, "Settings", () => ShowMain(false));
         Wire(made, "Return", ReturnToMainMenu);
+        if(MarketPanel.Available)
+        {
+            foreach(var name in new[]{"Resume","Settings","Return","SaveNote"})
+                ((RectTransform)made[name].transform).anchoredPosition+=Vector2.up*38;
+            var market=UiSkin.CreateButton(mainView.transform,"PauseMarket","股市    [ M ]",Vector2.one*.5f,
+                Vector2.one*.5f,new Vector2(0,-207),new Vector2(340,57),23);
+            market.onClick.AddListener(MarketPanel.Toggle);
+        }
     }
 
     private void BuildSettings()
     {
         float sfx = PlayerPrefs.GetFloat(SfxKey, 0.8f);
         float bgm = PlayerPrefs.GetFloat(BgmKey, 0.32f);
-        Dictionary<string, GameObject> made = UiSpecApply.Build(PauseMenuLayout.SettingsPanel(sfx, bgm), settingsView.transform);
+        GameObject controls = new GameObject("SettingsHome", typeof(RectTransform));
+        controls.transform.SetParent(settingsView.transform, false);
+        UiSpecApply.Stretch(controls);
+        Dictionary<string, GameObject> made = UiSpecApply.Build(PauseMenuLayout.SettingsPanel(sfx, bgm), controls.transform);
 
-        Wire(made, "Back", () => ShowMain(true));
+        display=settingsView.AddComponent<DisplayOptions>();
+        display.Build(controls);
+        Wire(made, "Back", () => {
+            if(display.Revert())return;
+            if (SceneManager.GetActiveScene().name == "MainMenu") Close(true);
+            else ShowMain(true);
+        });
 
+        void Labels()
+        {
+            made["Motion"].GetComponentInChildren<TextMeshProUGUI>().text = "环境动态    /    " + (LivingLayer.Enabled ? "开" : "关");
+            made["Ticks"].GetComponentInChildren<TextMeshProUGUI>().text = "走表声    /    " + (BattleAudio.TickSound ? "开" : "关");
+        }
+        Wire(made,"Motion",()=>{ LivingLayer.Toggle(); Labels(); });
+        Wire(made,"Ticks",()=>{ BattleAudio.ToggleTick(); Labels(); });
+        Labels();
         HookSlider(made, "Sfx", SfxKey, sfx);
         HookSlider(made, "Bgm", BgmKey, bgm);
     }

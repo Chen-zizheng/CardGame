@@ -72,8 +72,12 @@ public static class ResultScreen
         group.alpha = 0f;
         group.DOFade(1f, 0.45f).SetUpdate(true);
 
-        // 压一层黑，让星云退到后面去
+        // 交班记录贴在右侧，给天台和传真机留出画面。
+        rrt.anchorMin = rrt.anchorMax = new Vector2(.5f,.5f);
+        rrt.sizeDelta = new Vector2(874,782);
+        rrt.anchoredPosition = new Vector2(407,0);
         Image scrim = UiSkin.CreatePanel(root.transform, "Scrim", new Color(0.035f, 0.032f, 0.05f, 0.62f));
+        UiSkin.Frame(scrim, new Color(.018f,.062f,.074f,.94f),new Color(.65f,.81f,.75f,.5f),2,18);
         scrim.raycastTarget = true;
 
         int total = gm != null ? Mathf.Max(1, gm.totalStageCount) : 10;
@@ -83,18 +87,18 @@ public static class ResultScreen
         int gold = gm != null ? gm.currentGold : 0;
         int seconds = gm != null ? gm.RunElapsedSeconds() : 0;
 
-        UiSkin.CreateText(root.transform, "Kicker", won ? "FIELD CLEARED" : "SIGNAL LOST",
+        UiSkin.CreateText(root.transform, "Kicker", won ? (gm.water.outcome==2?"交 班 记 录    /    档 案 室":"交 班 记 录    /    天 台") : "失 联 报 告    /    处 置 科",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 286f), new Vector2(900f, 28f),
             15f, new Color(Dim.r, Dim.g, Dim.b, 0.70f)).characterSpacing = 12f;
 
-        TextMeshProUGUI title = UiSkin.CreateText(root.transform, "Title", won ? "清场完成" : "已被同化",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 192f), new Vector2(1000f, 120f),
-            82f, Ink);
+        TextMeshProUGUI title = UiSkin.CreateText(root.transform, "Title", won ? Spillway.Titles[gm.water.outcome] : "已被同化",
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 208f), new Vector2(1000f, 120f),
+            66f, won ? new Color32(255,215,155,255) : new Color32(255,163,146,255));
         title.characterSpacing = 22f;
 
         UiSkin.CreateText(root.transform, "Subtitle",
-            won ? "十分钟到了。你把表拨回去五分钟。天台上，还有一半没轮到淋雨。" : ("第 " + depth + " 层失联。次日，处置科收到你签的请假条。"),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 128f), new Vector2(1000f, 34f),
+            won ? gm.water.Epilogue : ("第 " + depth + " 层失联。次日，处置科收到你签的请假条。"),
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, 121f), new Vector2(1000f, 34f),
             21f, new Color(Dim.r, Dim.g, Dim.b, 0.92f));
 
         GameObject rule = new GameObject("Rule", typeof(RectTransform), typeof(Image));
@@ -124,22 +128,38 @@ public static class ResultScreen
         }
 
         float y = 60f;
-        AddRow(root.transform, "深度", depth + " / " + total, -330f, y);
-        AddRow(root.transform, "清场", wins + " 次", 330f, y); y -= 46f;
-        AddRow(root.transform, "牌组", deck + " 张" + (upgraded > 0 ? " · 强化 " + upgraded : ""), -330f, y);
-        AddRow(root.transform, "击杀", kills + " 只", 330f, y); y -= 46f;
-        AddRow(root.transform, "用时", FormatTime(seconds), -330f, y);
-        AddRow(root.transform, "出牌", played + " 张", 330f, y); y -= 46f;
-        AddRow(root.transform, "补给点数", gold.ToString(), -330f, y);
-        AddRow(root.transform, "造成伤害", dealt.ToString(), 330f, y); y -= 46f;
-        AddRow(root.transform, "挡下伤害", blocked.ToString(), -330f, y);
-        AddRow(root.transform, "卸力", stops + " 次", 330f, y);
+        AddRow(root.transform, "深度", depth + " / " + total, -187f, y);
+        AddRow(root.transform, "清场", wins + " 次", 187f, y); y -= 46f;
+        AddRow(root.transform, "牌组", deck + " 张" + (upgraded > 0 ? " · 强化 " + upgraded : ""), -187f, y);
+        AddRow(root.transform, "击杀", kills + " 只", 187f, y); y -= 46f;
+        AddRow(root.transform, "用时", FormatTime(seconds), -187f, y);
+        AddRow(root.transform, "出牌", played + " 张", 187f, y); y -= 46f;
+        AddRow(root.transform, "补给点数", gold.ToString(), -187f, y);
+        AddRow(root.transform, "造成伤害", dealt.ToString(), 187f, y); y -= 46f;
+        AddRow(root.transform, "挡下伤害", blocked.ToString(), -187f, y);
+        AddRow(root.transform, "卸力", stops + " 次", 187f, y);
 
         UiSkin.CreateText(root.transform, "Loadout",
             "遗物 " + relics + " 件 · 本能 " + talents + " 条 · 事件 " + events + " 个",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -142f), new Vector2(1000f, 26f),
-            17f, new Color(Dim.r, Dim.g, Dim.b, 0.80f));
+            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -176f), new Vector2(1000f, 26f),
+            19f, new Color(Dim.r, Dim.g, Dim.b, 0.80f));
 
+        if(won)
+            UiSkin.CreateText(root.transform,"WaterEnding",gm.water.Record(),Vector2.one*.5f,Vector2.one*.5f,
+                new Vector2(0,-336),new Vector2(796,44),23,UiSkin.Mint);
+        if(won && !string.IsNullOrEmpty(MarketSystem.Postscript))
+            UiSkin.CreateText(root.transform,"ClinicOutcome",MarketSystem.Postscript,Vector2.one*.5f,Vector2.one*.5f,
+                new Vector2(0,-206),new Vector2(793,33),19,new Color32(255,208,139,255));
+        if (!won && IncidentLog.Available)
+        {
+            Button review=UiSkin.CreateButton(root.transform,"OpenReview","失联复盘   /   重试最后几格",
+                Vector2.one*.5f,Vector2.one*.5f,new Vector2(0,-338),new Vector2(664,56),22);
+            UiSkin.StyleButton(review,22,new Color(.07f,.16f,.18f),UiSkin.Mint,UiSkin.Mint);
+            review.onClick.AddListener(()=>IncidentPanel.Open(canvas));
+        }
+        if (!string.IsNullOrEmpty(ObservationBook.Latest))
+            UiSkin.CreateText(root.transform,"FileStamp",ObservationBook.Latest,Vector2.one*.5f,Vector2.one*.5f,
+                new Vector2(0,340),new Vector2(746,31),18,UiSkin.Mint);
         if (won)
         {
             Button menu = UiSkin.CreateButton(root.transform, "MenuButton", "回主菜单",
@@ -164,11 +184,11 @@ public static class ResultScreen
     private static void AddRow(Transform parent, string label, string value, float cx, float y)
     {
         UiSkin.CreateText(parent, "Row_" + label, label,
-            new Vector2(0.5f, 0.5f), new Vector2(1f, 0.5f), new Vector2(cx - 14f, y), new Vector2(240f, 32f),
+            new Vector2(0.5f, 0.5f), new Vector2(1f, 0.5f), new Vector2(cx - 14f, y), new Vector2(185f, 32f),
             19f, new Color(Dim.r, Dim.g, Dim.b, 0.85f), TextAlignmentOptions.Right);
 
         UiSkin.CreateText(parent, "RowVal_" + label, value,
-            new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(cx + 14f, y), new Vector2(240f, 32f),
+            new Vector2(0.5f, 0.5f), new Vector2(0f, 0.5f), new Vector2(cx + 14f, y), new Vector2(185f, 32f),
             21f, Ink, TextAlignmentOptions.Left);
     }
 

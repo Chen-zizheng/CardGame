@@ -4,7 +4,7 @@ using System.Collections.Generic;
 namespace CardCombat
 {
     /// <summary>牌的效果类别。Stagger 是打断，Guard 是格挡，其余是伤害/治疗/抽牌。</summary>
-    public enum CardKind { Attack, Guard, Stagger, Heal, Draw }
+    public enum CardKind { Attack, Guard, Stagger, Heal, Draw, Time }
 
     public enum ActOwner { Player, Enemy }
 
@@ -31,8 +31,10 @@ namespace CardCombat
         /// <summary>格挡真的吸收了伤害，回收值涨了 Amount 点（清道夫的流派资源）。</summary>
         Reclaimed,
         /// <summary>首领换招时留下的空档，Amount = 空了几格（视图层拿它报一句）。</summary>
-        Breathe
+        Breathe, Field, Counterplay, Style
     }
+
+    public enum Threat { None, Air, Frost, Echo, Bell }
 
     public struct CombatEvent
     {
@@ -57,6 +59,7 @@ namespace CardCombat
     public sealed class SeededRandom : IRandom
     {
         private uint _state;
+        public SeededRandom Copy() { return (SeededRandom)MemberwiseClone(); }
 
         public SeededRandom(int seed)
         {
@@ -103,6 +106,7 @@ namespace CardCombat
         /// <summary>用这张牌挡住伤害时，吸收量按这个倍率记入回收值（1 = 100%，1.5 = 150%）。</summary>
         public float GaugeGainMul = 1f;
 
+        public bool Instant => Kind == CardKind.Time;
         public bool IsStagger { get { return Kind == CardKind.Stagger; } }
 
         public CardDef Clone()
@@ -136,9 +140,19 @@ namespace CardCombat
         public bool ConsumeGauge;
         public float GaugeGainMul = 1f;
 
+        // 回拨只撤未起手动作，退款按扣除短牌返能后的净消耗计算。
+        public int Refund;
+        public Threat Threat;
+        public string StyleNote;
+        public int Strikes, LastPress;
+        public int HitTotal;
+        public int Rift;
+        public bool UsedWatch, UsedBoost, UsedRead, Delayed;
         public bool Armor;
         public bool Resolved;
         public bool Cancelled;
+
+        public Act Copy() { return (Act)MemberwiseClone(); }
 
         public bool Covers(int tick)
         {
@@ -153,6 +167,9 @@ namespace CardCombat
 
     public sealed class CombatConfig
     {
+        public Discipline Style;
+        public bool Elite;
+        public int FacilityFloor; // 0 保持教学和独立模拟的基础规则
         public int PlayerMaxHp = 65;
         public int EnemyMaxHp = 110;
         public int EnergyCap = 4;

@@ -68,9 +68,14 @@ public static class MainMenuLayoutV2
         Button settings = FindButton("SettingsButton");
         if (settings != null) { Restyle(settings, hasSave ? -688f : -620f, 56f, Tier.Tertiary); SetLabel(settings, "设置", 16f, 12.5f, T(0.52f), false); }
         Button quit = FindButton("QuitButton");
-        if (quit != null) { Restyle(quit, hasSave ? -768f : -700f, 40f, Tier.Quiet); SetLabel(quit, "退出", 16f, 12.5f, T(0.36f), false); }
+        if (quit != null) { Restyle(quit, hasSave ? -756f : -688f, 56f, Tier.Quiet); SetLabel(quit, "退出", 16f, 12.5f, T(0.36f), false); }
 
         // 右侧「存档只在战斗外写」说明面板：2026-12-11 用户要求删掉。老场景里存下来的节点由 HideStale 关掉。
+        BrassPlate.Menu(continueBtn,true);
+        BrassPlate.Menu(start,!hasSave);
+        BrassPlate.Menu(codex,false);
+        BrassPlate.Menu(settings,false);
+        BrassPlate.Menu(quit,false);
         StyleCredit(panelObj.transform);
     }
 
@@ -103,6 +108,7 @@ public static class MainMenuLayoutV2
         img.raycastTarget = false;
         if (img.sprite == null) img.color = new Color(0.055f, 0.047f, 0.086f, 1f);   // 图没导进来时保持原来的深底，不留白
 
+        if (img.sprite && LayeredScenery.Attach(img,true)) return;
         ShiftRain.Attach(rt, 88);
         if (go.GetComponent<FullBleedImage>() == null) go.AddComponent<FullBleedImage>();
     }
@@ -160,15 +166,15 @@ public static class MainMenuLayoutV2
         {
             // 图像行 y=0 在底部：底部渐变 ay 在 v>0.80 处升起
             float v = y / (float)(n - 1);
-            float ay = Mathf.Clamp01((v - 0.80f) / 0.20f) * 0.72f;
+            float ay = Mathf.Clamp01((v - 0.80f) / 0.20f) * 0.54f;
             for (int x = 0; x < n; x++)
             {
                 float u = x / (float)(n - 1);
                 float ax = u < 0.30f ? Mathf.Lerp(0.94f, 0.70f, u / 0.30f)
                          : u < 0.52f ? Mathf.Lerp(0.70f, 0.20f, (u - 0.30f) / 0.22f)
                          : u < 0.70f ? Mathf.Lerp(0.20f, 0f, (u - 0.52f) / 0.18f) : 0f;
-                // 右侧信息面板要压在亮培养罐上：补一条右侧压暗带（只到 0.55，别把海报压死）
-                float ar = u > 0.62f ? Mathf.Clamp01((u - 0.62f) / 0.38f) * 0.55f : 0f;
+                // 只收暗外缘，保留玻璃后的表情和掌心的光。
+                float ar = u > 0.86f ? Mathf.Clamp01((u - 0.86f) / 0.14f) * 0.32f : 0f;
                 float a = Mathf.Max(ax, Mathf.Max(ay, ar));
                 px[y * n + x] = new Color(Scrim.r, Scrim.g, Scrim.b, a);
             }
@@ -247,7 +253,7 @@ public static class MainMenuLayoutV2
         int maxHp = f == null ? 1 : Mathf.Max(1, f.maxHp);
         int cards = f == null || f.deck == null ? 0 : f.deck.Count;
 
-        TextMeshProUGUI cap = EnsureText(old, "ChipCaption", "上次存档 · " + who + " · 第 " + stage + " 层", 13f, T(0.72f), 0f);
+        TextMeshProUGUI cap = EnsureText(old, "ChipCaption", f == null ? "存档异常 · 点击继续查看说明" : (SaveSystem.UsingBackup ? "备用存档 · " : "上次存档 · ") + who + " · 第 " + stage + " 层", 13f, T(0.72f), 0f);
         Place(cap.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(20f, -16f), new Vector2(360f, 20f));
 
         Transform track = old.Find("HpTrack");
@@ -329,7 +335,7 @@ public static class MainMenuLayoutV2
             UiSkin.Frame(img, Ac, Clear, 0, 12);
             cb.highlightedColor = new Color(1.12f, 1.12f, 1.12f, 1f);
             cb.pressedColor = new Color(0.86f, 0.92f, 0.91f, 1f);
-            EnsureGlow(btn.transform);
+
         }
         else if (tier == Tier.Secondary)
         {
@@ -353,7 +359,7 @@ public static class MainMenuLayoutV2
             if (lt != null) btn.targetGraphic = lt;
         }
         btn.colors = cb;
-        EnsureFocusRing(btn);
+
     }
 
     private static void SetLabel(Button btn, string text, float size, float spacing, Color color, bool bold)
@@ -410,7 +416,7 @@ public static class MainMenuLayoutV2
 
     private static void StyleCredit(Transform panel)
     {
-        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v1.3   交班 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
+        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v2.1.0   交班 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
         Place(credit.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(X, 36f), new Vector2(900f, 20f));
     }
 

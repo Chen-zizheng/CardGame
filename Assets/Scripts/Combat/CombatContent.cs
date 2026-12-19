@@ -138,8 +138,24 @@ namespace CardCombat
         public const string Siphon = "siphon";
         public const string Tempo = "tempo";
 
+        public const string Steal = "steal", Rewind = "rewind", Overclock = "overclock",
+            Freeze = "freeze", Afterimage = "afterimage", Advance = "advance",
+            Repulse = "repulse", Ram = "ram", Trace = "trace", Rupture = "rupture";
+
         private static readonly Dictionary<string, CardDef> Table = new Dictionary<string, CardDef>
         {
+            // 时间牌不占队列，均可在暂停排牌时使用。
+            { Steal, Make(Steal, "时间窃取", CardKind.Time, 1, 0) },
+            { Rewind, Make(Rewind, "回拨", CardKind.Time, 0, 0) },
+            { Overclock, Make(Overclock, "超频", CardKind.Time, 1, 0) },
+            { Freeze, Make(Freeze, "时间冻结", CardKind.Time, 3, 0) },
+            { Afterimage, Make(Afterimage, "残影", CardKind.Time, 1, 0) },
+            { Advance, Make(Advance, "预支", CardKind.Time, 0, 0) },
+            { Repulse, Make(Repulse, "反冲盾", CardKind.Guard, 2, 3, 0, 14) },
+            { Ram, Make(Ram, "液压重锤", CardKind.Attack, 2, 4, 17, 7) },
+            { Trace, Make(Trace, "弱点描记", CardKind.Attack, 1, 1, 5) },
+            { Rupture, Make(Rupture, "引爆标记", CardKind.Attack, 2, 2, 8) },
+
             // ---- 通用 ----
             { Basic, Make(Basic, "普通攻击", CardKind.Attack, 1, 2, 9) },
             { Quick, Make(Quick, "快斩", CardKind.Attack, 1, 1, 8) },
@@ -267,14 +283,49 @@ namespace CardCombat
             if (src.SelfDamage > 0) up.SelfDamage = src.SelfDamage / 2;
             if (src.Kind == CardKind.Stagger) up.Cost = Math.Max(0, src.Cost - 1);
 
+            if (src.Instant && TimeUpgrade(id) == null) up.Cost = Math.Max(0, src.Cost - 1);
             up.Desc = Describe(up);
             UpTable[baseId] = up;
             return up;
         }
 
+        public static string SpecialHint(CardDef d, int duration, int damage, int block)
+        {
+            bool up = IsUpgraded(d.Id);
+            switch (BaseId(d.Id))
+            {
+                case Steal: return "起手前推迟 2 格\n每招限延时一次";
+                case Freeze: return "敌方停 3 格\n每招限延时一次";
+                case Rewind: return "撤回末张未起手牌\n退实际花费" + (up ? "，再回 1" : "");
+                case Overclock: return "下 3 次单段长攻击\n各缩短 1 格";
+                case Afterimage: return "复制上次攻击伤害\n" + (up ? "75%" : "50%") + " · 限一次";
+                case Advance: return "灵能 +2\n停自然回复 " + (up ? 2 : 4) + " 格";
+                case Repulse: return duration+" 格 · 格挡 "+block+"\n反弹挡下伤害的一半";
+                case Ram: return duration+" 格 · 伤害 "+damage+"\n蓄力期间格挡 "+block;
+                case Trace: return duration+" 格 · 伤害 "+damage+"\n标记 +2（上限 4）";
+                case Rupture: return duration+" 格 · 伤害 "+damage+"\n清空标记，每层 +5";
+                case Combo: case Flay: return duration+" 格 · 每格伤害 "+damage+"\n末段标记 +1";
+                default: return null;
+            }
+        }
+
+        public static string TimeUpgrade(string id)
+        {
+            switch (BaseId(id))
+            {
+                case Rewind: return "撤回后额外回复 1 灵能";
+                case Afterimage: return "复制伤害 50% → 75%";
+                case Advance: return "暂停自然回复 4 格 → 2 格";
+                default: return null;
+            }
+        }
+
         /// <summary>基础牌和强化牌共用一套文字，时机与效果取自牌面数据。</summary>
         public static string Describe(CardDef d)
         {
+            string special = SpecialHint(d, d.Duration, d.Damage, d.Block);
+            if (d.HitsPerTick > 0) return "占 " + d.Duration + " 格。每格伤害 " + d.Damage + "，共 " + d.Duration*d.Damage + "。末段标记 +1。";
+            if (special != null) return (d.Instant ? "即时 · " : "") + special.Replace("\n","，") + "。";
             string head = "占 " + d.Duration + " 格。";
             if (d.Kind == CardKind.Stagger)
                 return head + "覆盖命中格可打断整招，霸体除外。";
@@ -285,8 +336,6 @@ namespace CardCombat
                     block += "将挡下伤害的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 转为回收值。";
                 return block;
             }
-            if (d.HitsPerTick > 0)
-                return head + "每格造成 " + d.Damage + " 点伤害，共 " + d.Damage * d.Duration + " 点。";
 
             List<string> effects = new List<string>(4);
             if (d.Damage > 0)
@@ -311,6 +360,8 @@ namespace CardCombat
         public static string MapChinese(string cardName)
         {
             if (string.IsNullOrEmpty(cardName)) return Basic;
+            foreach (var c in Table.Values)
+                if (cardName == c.Name || cardName == c.Name + Up) return cardName == c.Name ? c.Id : UpgradeOf(c.Id);
             if (cardName.Contains("铁墙")) return Bulwark;
             if (cardName.Contains("扫拖")) return Sweep;
             if (cardName.Contains("靠住")) return Brace;
@@ -346,9 +397,12 @@ namespace CardCombat
             List<string> deck = new List<string>();
             if (dissector)
             {
-                Add(deck, Basic, 3);
+                Add(deck, Basic, 1);
+                Add(deck, Trace, 1);
+                Add(deck, Rupture, 1);
                 Add(deck, Quick, 1);
-                Add(deck, Combo, 3);
+                Add(deck, Combo, 2);
+                Add(deck, Steal, 1);
                 Add(deck, Haste, 2);
                 Add(deck, Guard, 2);
                 Add(deck, Barrier, 1);
@@ -358,7 +412,9 @@ namespace CardCombat
             }
             else
             {
-                Add(deck, Basic, 4);
+                Add(deck, Basic, 2);
+                Add(deck, Repulse, 1);
+                Add(deck, Overclock, 1);
                 Add(deck, Quick, 2);
                 Add(deck, Heavy, 2);
                 Add(deck, Lunge, 1);

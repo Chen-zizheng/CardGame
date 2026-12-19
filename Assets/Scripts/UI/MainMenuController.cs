@@ -18,14 +18,12 @@ public class MainMenuController : MonoBehaviour
         MainMenuLayoutV2.Apply();   // v2 视觉（千问4 2026-11-16）；回滚=改回 MainMenuLayout.Apply()
     }
 
-    // 开始游戏按钮的功能
+    // 选人、取消和退回菜单都保留原存档。
     public void StartGame()
     {
         Debug.Log("开始游戏！即将进入场景：" + gameSceneName);
         // 教学只在第一次开局演：打通过之后（Tutorial.Done）重开一局直接进地图。
         Tutorial.ResetForNewGame();
-        // 开新局就等于放弃上一局：留着旧存档会让主菜单的"继续"指向一个已经不存在的角色
-        SaveSystem.Delete();
         SceneManager.LoadScene(gameSceneName); // 切换到选人场景
     }
 
@@ -41,13 +39,24 @@ public class MainMenuController : MonoBehaviour
             return;
         }
 
-        if (!SaveSystem.Restore())
+        SaveSystem.Peek();
+        if (SaveSystem.UsingBackup)
         {
-            Debug.LogError("[存档] 读档失败，回到开始游戏");
-            StartGame();
+            RunPrompt.Show("已找到备用存档", "主存档无法读取，继续后将从上一次有效进度恢复。",
+                "从备份继续", ResumeSavedRun);
             return;
         }
+        ResumeSavedRun();
+    }
 
+    private void ResumeSavedRun()
+    {
+        if (!SaveSystem.Restore())
+        {
+            RunPrompt.Show("暂时无法继续", "主存档和备份均无法读取。文件已保留，可修复后重试。", "返回", null);
+            return;
+        }
+        Tutorial.Active = false;
         SceneManager.LoadScene("MapScene");
     }
 

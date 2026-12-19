@@ -48,7 +48,7 @@ public static class DeckFactory
     }
 
     /// <summary>
-    /// 奖励/商店池：7 张通用 + 本职业牌（清道夫 6 / 解剖师 6）。
+    /// 奖励/商店池：基础牌、时间牌与本职业专属牌。
     /// 以前是全部 13 张都给，结果清道夫能在奖励里抓到"加速"，看起来像是他的卡组里本来就有它。
     /// 职业专属卡只有一个职业能拿到，牌组才有辨识度。
     /// </summary>
@@ -64,51 +64,28 @@ public static class DeckFactory
         return list;
     }
 
-    /// <summary>两个职业都能拿到的通用牌。</summary>
-    private static bool Universal(string id)
-    {
-        return id != CardLibrary.Lunge
-            && id != CardLibrary.Bloodlust
-            && id != CardLibrary.Burning
-            && id != CardLibrary.Combo
-            && id != CardLibrary.Haste
-            && id != CardLibrary.Overdraw
-            && id != CardLibrary.Haul
-            && id != CardLibrary.Compact
-            && id != CardLibrary.Scrap
-            && id != CardLibrary.Bulwark
-            && id != CardLibrary.Sweep
-            && id != CardLibrary.Brace
-            && id != CardLibrary.Dredge
-            && id != CardLibrary.Needle
-            && id != CardLibrary.Flay
-            && id != CardLibrary.Siphon
-            && id != CardLibrary.Tempo;
-    }
+    private static bool Universal(string id) => !ClassOnly(id, true) && !ClassOnly(id, false);
 
-    /// <summary>
-    /// 职业专属牌：清道夫 猛袭/嗜血/燃烧血液 + 回收三件套（清运/压实/废料铲），
-    /// 解剖师 连环刺/加速/透支。回收是"格挡吸收攒弹药"的流派，只有清道夫有被动支撑。
-    /// </summary>
-    private static bool ClassOnly(string id, bool dissector)
+    public static bool ClassOnly(string id, bool dissector)
     {
         if (dissector)
-            return id == CardLibrary.Combo || id == CardLibrary.Haste || id == CardLibrary.Overdraw
+            return id == CardLibrary.Trace || id == CardLibrary.Rupture || id == CardLibrary.Combo || id == CardLibrary.Haste || id == CardLibrary.Overdraw
                 || id == CardLibrary.Needle || id == CardLibrary.Flay || id == CardLibrary.Siphon
                 || id == CardLibrary.Tempo;
-        return id == CardLibrary.Lunge || id == CardLibrary.Bloodlust || id == CardLibrary.Burning
+        return id == CardLibrary.Repulse || id == CardLibrary.Ram || id == CardLibrary.Lunge || id == CardLibrary.Bloodlust || id == CardLibrary.Burning
             || id == CardLibrary.Haul || id == CardLibrary.Compact || id == CardLibrary.Scrap
             || id == CardLibrary.Bulwark || id == CardLibrary.Sweep || id == CardLibrary.Brace
             || id == CardLibrary.Dredge;
     }
 
-    private static CardType ToType(CardKind kind)
+    public static CardType ToType(CardKind kind)
     {
         switch (kind)
         {
             case CardKind.Guard: return CardType.Shield;
             case CardKind.Stagger: return CardType.Shield;
             case CardKind.Heal: return CardType.Heal;
+            case CardKind.Time:
             case CardKind.Draw: return CardType.Draw;
             default: return CardType.Attack;
         }

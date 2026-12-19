@@ -12,7 +12,7 @@ using CardCombat;
 /// 角色立绘也是这里新建的，不复用场景里那两个 Image——
 /// 它们的颜色 alpha 是 0、类型是 Sliced，改起来比新建更麻烦。
 /// </summary>
-public class CombatView : MonoBehaviour
+public partial class CombatView : MonoBehaviour
 {
     public Action<int> CardClicked;
 
@@ -20,16 +20,16 @@ public class CombatView : MonoBehaviour
     private const int SlotCount = 10;
     private const float SlotW = 150f;
     // 2026-12-10 晚：两条轨道合成一条玻璃带（参考 Docs\美术风格试片\战斗_概念8_走廊即牌桌.jpg）。
-    // 带子 88 高、10 格 x 150 宽；双方方块都画在同一条带子上，整格占位与格子宽度都没变。
-    private const float SlotH = 88f;
-    private const float BandY = -230f;     // 玻璃带中心：上沿 -186，下沿 -274
-    private const float BandTaper = 0.90f;    // 顶边宽 / 底边宽：参考图 0.948 太保守，0.90 让透视一眼看得出来
+    // 带子 100 高、10 格 x 150 宽；双方方块都画在同一条带子上，整格占位与格子宽度都没变。
+    private const float SlotH = 120f;
+    private const float BandY = -187f;
+    private const float BandTaper = 0.944f;
 
     // ---- 手牌 ----
-    private const float CardW = 150f;
-    private const float CardH = 224f;
+    private const float CardW = 176f;
+    private const float CardH = 236f;
     private const float CardGap = 18f;
-    private const float HandY = -432f;   // 底边留出 9 个设计单位
+    private const float HandY = -409f;
 
     // ---- 站位（2026-12-08 低机位走廊场景）----
     // 背景换成一点透视的走廊（CAM_C 低机位），镜头压到地面附近，所以人物必须"站在地上"。
@@ -41,24 +41,24 @@ public class CombatView : MonoBehaviour
     // 此时图底在 y = 20.7-343 = -322.3、脚底 = -322.3+0.0329*686 ≈ -300，落地不变。
     // 2026-12-10 乙：立绘抬高到操作台后面（脚底线约 -200），不再被两条轨道横穿小腿。
     private const float ActorPlayerX = -389f;
-    private const float ActorPlayerY = 137f;   // 脚底 = ConsoleTopY，人是站在台子后面
+    private const float ActorPlayerY = 162f;   // 脚底 = ConsoleTopY，人是站在台子后面
     private const float ActorEnemyX = 373f;
     // 2026-12-10 怪物重画：Enemy/*.png 已换成"内容裁到画布边"的 1024 方图，底部留白只剩 4~5px。
     // 脚底对齐 ConsoleTopY：imageBottom = ConsoleTopY - (5/1024)*H ≈ -202.5 → Y = imageBottom + H/2 ≈ 57.5。
-    private const float ActorEnemyY = 92f;
-    private const float ActorPlayerH = 614f;
-    private const float ActorEnemyH = 520f;
+    private const float ActorEnemyY = 124f;
+    private const float ActorPlayerH = 560f;
+    private const float ActorEnemyH = 480f;
 
     // ---- 乙：底部操作台 / 生命维持罐 / 层数表盘（2026-12-10）----
     // 时间轴与手牌都装进这块台面里；立绘画在台面之前（更远），台面盖住它们的脚。
-    private const float ConsoleTopY = -158f;
+    private const float ConsoleTopY = -106f;
     // 乙-v2：左右两侧改成贴屏幕边缘定位。之前用画布中心固定坐标（±878），
     // 在 Free Aspect（1.61:1）下可见画布半宽只有约 915，罐子/表盘会被切掉半截。
     private const float TankMargin = 56f;    // 罐子离屏幕左右边的距离
     private const float TankW = 96f;
-    private const float TankH = 380f;
+    private const float TankH = 334f;
     private const float DialMargin = 40f;    // 表盘离右上角的距离
-    private const float HandScale = 0.88f;   // 手牌不多时的上限；满手时按可用宽度缩放
+    private const float HandScale = 1f;   // 手牌不多时的上限；满手时按可用宽度缩放
 
     private static readonly Color Ink = new Color(0.953f, 0.937f, 0.902f, 1f);
     private static readonly Color Dim = new Color(0.55f, 0.62f, 0.62f, 1f);
@@ -68,17 +68,17 @@ public class CombatView : MonoBehaviour
     // ---- 质感层（2026-06 界面返工）----
     // 之前 HUD 是一堆裸字叠在背景上，时间轴是一块平涂矩形，卡牌是直接贴上去的图。
     // 这一组颜色只做"承托"：底板、格线、血条、压角。不加新美术，全靠运行时画。
-    private static readonly Color PlateFill = new Color(0.040f, 0.045f, 0.068f, 0.66f);
-    private static readonly Color PlateEdge = new Color(0.72f, 0.90f, 0.86f, 0.18f);
+
     private static readonly Color BarBack = new Color(0.11f, 0.10f, 0.15f, 0.92f);
     private static readonly Color BarGhost = new Color(0.80f, 0.34f, 0.38f, 0.50f);
     private static readonly Color BarPlayer = new Color(0.62f, 0.92f, 0.82f, 1f);
     private static readonly Color BarEnemy = new Color(0.88f, 0.42f, 0.48f, 1f);
     /// <summary>已占格方块上的字：方块现在是亮底，字必须反过来。</summary>
 
-    private class CardSlot
+    internal class CardSlot
     {
-        public int shownDuration;
+        public bool fresh;
+        public int shownDuration, shownDamage = -1, shownBlock = -1;
         public RectTransform rt;
         public Image bg;
         public TextMeshProUGUI name;
@@ -86,11 +86,9 @@ public class CombatView : MonoBehaviour
         public Button button;
         public CanvasGroup group;
         public TextMeshProUGUI cost;
-        public Image kindBar;
-        public Image costBg;
+        public InstrumentFace stock,trim;
         public TextMeshProUGUI kindTag;
         public GameObject upgradeBadge;
-        public RectTransform shadow;   // 卡影：手牌离地感全靠它
         public Action<int> capture;
     }
 
@@ -103,8 +101,6 @@ public class CombatView : MonoBehaviour
     private RectTransform valueLayer;
     private readonly List<TextMeshProUGUI> valuePool = new List<TextMeshProUGUI>();
     private int valueUsed;
-    private static TMP_FontAsset numeralFont;
-    private static bool numeralFontTried;
     private TextMeshProUGUI textTemplate;
     // 跳字占位：短时间内同一边会连出好几条，记一下谁还在屏幕上，新的往上让一格，免得叠成一坨。
     private readonly List<RectTransform> floatStack = new List<RectTransform>();
@@ -125,10 +121,7 @@ public class CombatView : MonoBehaviour
     private Image hitHalo;
     private Image hitGlow;
     private Image hitLabelPlate;
-    private RectTransform handRail;
-    private RectTransform handRailGlow;
-    private RectTransform handRailLip;
-    private RectTransform[] handRailCaps;
+
     private int hitCellShown = -1;
     private float lastPlayerRatio = -1f;
     private float lastEnemyRatio = -1f;
@@ -154,7 +147,7 @@ public class CombatView : MonoBehaviour
         view.canvas = parent != null ? parent.GetComponentInParent<Canvas>() : null;
         if (view.canvas == null && scenePlayerImage != null) view.canvas = scenePlayerImage.canvas;
 
-        // 压角 + 两块玻璃底板最先建：它们要垫在所有东西下面（底板的 sibling 顺序在 Plate 里单独处理）
+        // 压角与左上状态底板垫在文字下。
         view.BuildVignette();
         view.BuildHudPlates(hudParent);
 
@@ -209,7 +202,7 @@ public class CombatView : MonoBehaviour
         RectMask2D mask = go.AddComponent<RectMask2D>();
         mask.padding = Vector4.zero;
 
-        // 带子本体全在这一个 mesh 里：槽底 / 十格玻璃 / 斜划线 / 槽口上唇 / 现在线 / 双方方块。
+        // 两行行动和命中列共享一套十格坐标。
         // Image 拼不出「上窄下宽」：RectTransform 只能平移旋转缩放、切不出梯形，
         // 相机是 Screen Space Overlay 也没有透视投影，所以顶点得自己生成 —— 见 BandMesh.cs。
         // 注意：Graphic 子类必须显式挂 CanvasRenderer。
@@ -246,9 +239,9 @@ public class CombatView : MonoBehaviour
         // 格号：小字压在格子底部，只在「数第几格」的时候看见它。
         for (int i = 0; i < SlotCount; i++)
         {
-            TextMeshProUGUI num = MakeText("Num" + i, rt, (i + 1).ToString("00"), 14,
+            TextMeshProUGUI num = MakeText("Num" + i, rt, (i + 1).ToString("00"), 17,
                 new Color(0.80f, 0.95f, 0.90f, 0.26f), TextAlignmentOptions.Center,
-                new Vector2(bandMesh.XAt(i + 0.5f, 0.16f), (0.16f - 0.5f) * SlotH), new Vector2(26f, 14f));
+                new Vector2(bandMesh.XAt(i+.5f,.84f)-52,SlotH*.34f),new Vector2(29,22));
             numbers[i] = num;
             num.raycastTarget = false;
         }
@@ -338,49 +331,14 @@ public class CombatView : MonoBehaviour
     /// </summary>
     private void BuildHudPlates(Transform hudParent)
     {
-        if (hudParent == null) return;
-        // 乙：血量数字搬去生命维持罐上方了，左板只留职业/灵能/回收/遗物。
-        // 380 宽时右下大片是空的（用户 m04245：「可以」缩窄），收到 300。
-        // 右板原本垫"意图"，意图搬进敌方方块以后这块板就没内容了，直接删掉。
-        Plate(hudParent, "HudPlateLeft", new Vector2(0f, 1f), new Vector2(40f, -26f), new Vector2(300f, 200f), true);
+        if (!hudParent) return;
+        var go=new GameObject("HudPlateLeft",typeof(RectTransform));
+        go.transform.SetParent(hudParent,false);
+        UiSkin.SetRect(go,Vector2.up,Vector2.up,new Vector2(35,-25),new Vector2(311,203));
+        InstrumentFace.Add(go.transform,InstrumentFace.Style.Readout,Mint);
+        go.transform.SetSiblingIndex(1);
     }
 
-    private static void Plate(Transform parent, string name, Vector2 anchor, Vector2 pos, Vector2 size, bool accentLeft)
-    {
-        GameObject go = new GameObject(name, typeof(RectTransform), typeof(Image));
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.SetParent(parent, false);
-        rt.anchorMin = anchor;
-        rt.anchorMax = anchor;
-        rt.pivot = anchor;
-        rt.sizeDelta = size;
-        rt.anchoredPosition = pos;
-
-        Image img = go.GetComponent<Image>();
-        UiSkin.Frame(img, PlateFill, PlateEdge, 1, 18);
-        img.raycastTarget = false;
-
-        // 一道薄荷竖条：把"这是玩家状态"和背景分开，成本几乎为零，但立刻不像裸字
-        GameObject bar = new GameObject("Accent", typeof(RectTransform), typeof(Image));
-        RectTransform brt = bar.GetComponent<RectTransform>();
-        brt.SetParent(rt, false);
-        brt.anchorMin = new Vector2(accentLeft ? 0f : 1f, 0.5f);
-        brt.anchorMax = new Vector2(accentLeft ? 0f : 1f, 0.5f);
-        brt.pivot = new Vector2(accentLeft ? 0f : 1f, 0.5f);
-        brt.sizeDelta = new Vector2(3f, size.y - 48f);
-        brt.anchoredPosition = new Vector2(accentLeft ? 9f : -9f, 0f);
-        Image bimg = bar.GetComponent<Image>();
-        bimg.color = new Color(0.72f, 0.90f, 0.86f, 0.40f);
-        bimg.raycastTarget = false;
-
-        // 背景是 0 号子物体；插到 1 号，就在背景之上、所有 HUD 文字之下
-        if (parent.childCount > 1) go.transform.SetSiblingIndex(1);
-    }
-
-    /// <summary>
-    /// 带子上的字：「现在」贴在 0 号格起点左上；命中标注跟着 End 格走（由 SyncHitMarker 挪）。
-    /// 原来的「我方 / 敌方」两行行标随两条轨道一起删了 —— 现在只有一条带子，颜色就是阵营。
-    /// </summary>
     private readonly Image[] plan = new Image[SlotCount];
     private readonly TextMeshProUGUI[] numbers = new TextMeshProUGUI[SlotCount];
     private int hovered = -1;
@@ -404,39 +362,128 @@ public class CombatView : MonoBehaviour
             var strip = go.GetComponent<Image>();
             RectTransform rt = strip.rectTransform;
             rt.SetParent(band, false);
-            rt.sizeDelta = new Vector2(SlotW * BandTaper - 7f, 6f);
-            rt.anchoredPosition = new Vector2(bandMesh.XAt(i + .5f, .9f), SlotH * .4f);
+            rt.sizeDelta = new Vector2(SlotW * BandTaper - 7f, 7f);
+            rt.anchoredPosition = new Vector2(bandMesh.XAt(i+.5f,.065f),-SlotH*.435f);
             strip.raycastTarget = false;
             strip.color = Color.clear;
             plan[i] = strip;
         }
         planText = MakeText("PlanHint", root, "", 19, Mint, TextAlignmentOptions.Right,
-            new Vector2(448f, BandY + SlotH / 2f + 14f), new Vector2(456f, 24f));
+            new Vector2(323f, BandY + SlotH / 2f + 15f), new Vector2(836f, 28f));
         planText.enableWordWrapping = false;
+        planText.enableAutoSizing = true;
+        planText.fontSizeMin = 14f;
+        planText.fontSizeMax = 19f;
     }
 
-    private void SyncPlan(CombatSim sim, int hit, bool armor)
+    private CombatSim previewSource;
+    private int previewTick = -1, previewIndex = -1, previewPlayed = -1;
+    private CombatSim.Forecast forecast;
+
+    private void SyncPlan(CombatSim sim, int hit, Act incoming)
     {
-        CardDef def = hovered >= 0 && hovered < sim.Hand.Count && !sim.IsOver ? sim.Hand[hovered] : null;
-        int first = def == null ? -1 : sim.NextSlot() - sim.Tick;
-        int last = def == null ? -1 : first + sim.EffectiveDuration(def) - 1;
+        CardDef def = hovered >= 0 && hovered < sim.Hand.Count ? sim.Hand[hovered] : null;
+        string why = null;
+        if (def != null && !sim.CanPlay(hovered, out why)) def = null;
+        int first = def == null ? -1 : sim.NextSlot() - sim.Tick - 1;
+        int last = def == null ? -1 : first + sim.PlannedDuration(def) - 1;
+        string id = def == null ? null : CardLibrary.BaseId(def.Id);
+        if (def != null && def.Instant)
+        {
+            first = last = -1;
+            if (id == CardLibrary.Rewind)
+            {
+                var move = sim.RewindTarget();
+                first = move.Start - sim.Tick - 1;
+                last = move.End - sim.Tick - 1;
+            }
+        }
         Color tint = def == null ? Mint : CardPalette.Of(def.Kind);
         for (int i = 0; i < SlotCount; i++)
         {
             bool covered = i >= first && i <= last;
             plan[i].color = covered ? tint : Color.clear;
             numbers[i].color = i == hit ? new Color32(255,195,135,255) :
-                covered ? Color.white : new Color(.8f,.93f,.90f,.64f);
+                covered ? Color.white : new Color(.8f,.93f,.90f,.84f);
         }
-        if (def == null) { planText.text = ""; return; }
-        string message = def.Name + "    /    第 " + (first + 1) + (first == last ? "" : " - " + (last + 1)) + " 格";
-        bool defense = def.Kind == CardKind.Guard || def.Kind == CardKind.Stagger;
-        if (defense && hit >= 0)
+        if (def == null)
         {
-            if (hit < first || hit > last) { message += "    错过命中格"; tint = new Color32(255,162,100,255); }
-            else if (def.Kind == CardKind.Stagger && armor) { message += "    霸体，无法打断"; tint = new Color32(255,162,100,255); }
-            else message += def.Kind == CardKind.Guard ? "    可格挡" : "    可打断";
+            planText.color = new Color32(255,195,135,255);
+            planText.text = why ?? "";
+            return;
         }
+        string message = def.Name + "    /    第 " + (first + 1) + (first == last ? "" : " - " + (last + 1)) + " 格";
+        if (def.Instant)
+        {
+            message = def.Name + "    /    即时生效";
+            switch (id)
+            {
+                case CardLibrary.Rewind:
+                    var move = sim.RewindTarget();
+                    int refund = move.Refund + (CardLibrary.IsUpgraded(def.Id) ? 1 : 0);
+                    message = "撤回「" + move.Name + "」   /   返还 " +
+                        Mathf.Min(refund, sim.EnergyCap-sim.Energy) + " 灵能";
+                    break;
+                case CardLibrary.Afterimage: message += "    造成 " + sim.RepeatDamage(def) + " 伤害 · 下次攻击后可再复制"; break;
+                case CardLibrary.Advance: message += "    灵能 +" + Mathf.Min(2,sim.EnergyCap-sim.Energy); break;
+                case CardLibrary.Overclock: message += "    仅缩短单段长攻击"; break;
+            }
+        }
+        if (id == CardLibrary.Rupture)
+        {
+            int stacks = sim.QueuedMarks();
+            message += "    引爆 " + stacks + " 层 · 追加 " + stacks*5 + " 伤害";
+        }
+        bool defense = def.Block > 0 || def.Kind == CardKind.Stagger;
+        if (incoming != null)
+        {
+            if (previewSource != sim || previewTick != sim.Tick || previewIndex != hovered || previewPlayed != sim.StatCardsPlayed)
+            {
+                previewSource = sim;
+                previewTick = sim.Tick;
+                previewIndex = hovered;
+                previewPlayed = sim.StatCardsPlayed;
+                forecast = sim.Preview(hovered);
+            }
+            int target = forecast.Hit - sim.Tick - 1;
+            Color warning = new Color32(255,178,116,255);
+            if (forecast.Outcome != CombatOutcome.None)
+            {
+                bool win = forecast.Outcome == CombatOutcome.Win;
+                int ticks = forecast.ThroughTick - sim.Tick;
+                string when = ticks == 0 ? "立即" : ticks + " 格后";
+                planText.text = def.Name + "    /    " + when + (win
+                    ? "预计击杀    ·    剩余 " + forecast.RemainingHp + " 生命"
+                    : "将失联    ·    致命来源「" + forecast.Cause + "」");
+                planText.color = win ? new Color32(130,255,194,255) : new Color32(255,154,123,255);
+                return;
+            }
+            if (forecast.Strikes > incoming.Strikes)
+                message += incoming.Threat == Threat.Frost ? "    解冻 -3" :
+                    forecast.Strikes == 2 ? "    破钟 -8" : "    破钟 1/2";
+            if (forecast.NoHit) message += "    未命中";
+            else if (forecast.Interrupted) message += "    可打断";
+            else
+            {
+                if (defense && target > last) { message += "    提前 " + (target-last) + " 格结束"; tint = warning; }
+                else if (defense && target < first) { message += "    晚 " + (first-target) + " 格起手"; tint = warning; }
+                else if (def.Kind == CardKind.Stagger && incoming.Armor) { message += "    霸体，无法打断"; tint = warning; }
+                else if (def.Kind == CardKind.Attack && (last == target || (def.HitsPerTick > 0 && first <= target && last >= target)))
+                    message += "    同格敌人先命中";
+                if (defense || forecast.Blocked > 0 || id == CardLibrary.Rewind || forecast.Hurt > 0)
+                {
+                    if (forecast.Blocked > 0) message += "    挡下 " + forecast.Blocked;
+                    if (forecast.Hurt > 0) message += "    敌招伤害 " + forecast.Hurt;
+                    if (forecast.Heal > 0) message += " · 回血 " + forecast.Heal;
+                    if (forecast.Hurt > 0 && defense) tint = warning;
+                }
+                if (forecast.Hit != incoming.End) message += "    命中移至第 " + (target+1) + " 格";
+            }
+        }
+        if(incoming!=null && !string.IsNullOrEmpty(forecast.StyleNote))message+="   "+forecast.StyleNote;
+        message += sim.LandingHint(def);
+        if (incoming != null && (forecast.RemainingHp != sim.PlayerHp || forecast.FieldLoss + forecast.SelfLoss > 0))
+            message += "    " + (forecast.ThroughTick - sim.Tick) + " 格后生命 " + forecast.RemainingHp;
         planText.color = tint;
         planText.text = message;
     }
@@ -447,11 +494,11 @@ public class CombatView : MonoBehaviour
         float nowX = bandMesh != null ? bandMesh.XAt(0f, 1f) - 6f : -SlotCount * SlotW * 0.5f + 4f;
         TextMeshProUGUI now = MakeText("LabelNow", root, "现在", 16,
             new Color(0.72f, 0.90f, 0.86f, 0.88f), TextAlignmentOptions.Left,
-            new Vector2(nowX, BandY + SlotH * 0.5f + 11f), new Vector2(80f, 14f));
+            new Vector2(nowX, BandY + SlotH * 0.5f + 13f), new Vector2(80f, 14f));
         now.rectTransform.pivot = new Vector2(0f, 0.5f);
 
-        float caretY = BandY - SlotH * 0.5f - 12f;
-        float labelY = BandY - SlotH * 0.5f - 37f;
+        float caretY = BandY - SlotH * 0.5f - 9f;
+        float labelY = BandY - SlotH * 0.5f - 30f;
 
         // 命中标注：先一层红晕当底，再一枚大一点的三角，最后一行字。三角带呼吸，红晕跟着明暗。
         // 不画在带子里，是因为 88 高的带子被占位方块填满，框/斜线都会压到方块里的字。
@@ -476,7 +523,7 @@ public class CombatView : MonoBehaviour
         hcrt.anchorMin = new Vector2(0.5f, 0.5f);
         hcrt.anchorMax = new Vector2(0.5f, 0.5f);
         hcrt.pivot = new Vector2(0.5f, 0.5f);
-        hcrt.sizeDelta = new Vector2(33f, 18f);
+        hcrt.sizeDelta = new Vector2(30f, 14f);
         hcrt.anchoredPosition = new Vector2(0f, caretY);
         Image hci = hcGo.GetComponent<Image>();
         hci.sprite = CaretSprite();
@@ -497,7 +544,7 @@ public class CombatView : MonoBehaviour
         plrt.anchorMin = new Vector2(0.5f, 0.5f);
         plrt.anchorMax = new Vector2(0.5f, 0.5f);
         plrt.pivot = new Vector2(0.5f, 0.5f);
-        plrt.sizeDelta = new Vector2(254f, 26f);
+        plrt.sizeDelta = new Vector2(196f, 26f);
         plrt.anchoredPosition = new Vector2(0f, labelY);
         Image pli = plateGo.GetComponent<Image>();
         UiSkin.Frame(pli, new Color(0.020f, 0.030f, 0.040f, 0.62f),
@@ -507,7 +554,11 @@ public class CombatView : MonoBehaviour
         plateGo.SetActive(false);
 
         hitLabel = MakeText("HitLabel", root, "", 17, new Color(1f, 0.82f, 0.80f, 0.98f),
-            TextAlignmentOptions.Center, new Vector2(0f, labelY), new Vector2(252f, 24f));
+            TextAlignmentOptions.Center, new Vector2(0f, labelY), new Vector2(192f, 24f));
+        hitLabel.enableAutoSizing = true;
+        hitLabel.fontSizeMin = 14;
+        hitLabel.fontSizeMax = 17;
+        hitLabel.enableWordWrapping = false;
         hitLabel.text = "";
     }
 
@@ -516,18 +567,10 @@ public class CombatView : MonoBehaviour
     // 硬约束（Docs\战斗界面_层级规范.md）：两条轨道仍然一格一格铺满，
     // 敌我双方的占位块还在同一个时间坐标系上 —— 这里只改它们画在哪、谁盖谁。
 
-    private RectTransform consoleRt;
-    private RectTransform playerLiquid;
-    private RectTransform enemyLiquid;
-    private RectTransform playerSurface;
-    private RectTransform enemySurface;
+
     private TextMeshProUGUI dialText;
     private readonly List<Image> dialDots = new List<Image>();
 
-    private static readonly Color TankGlassFill = new Color(0.040f, 0.055f, 0.070f, 0.62f);
-    private static readonly Color TankGlassEdge = new Color(0.72f, 0.90f, 0.86f, 0.22f);
-
-    private static float TankInnerH { get { return TankH - 54f; } }
 
     private static Sprite cellSprite;
 
@@ -731,15 +774,14 @@ public class CombatView : MonoBehaviour
         rt.pivot = new Vector2(0.5f, 0f);
         // 上沿必须钉死在设计坐标 ConsoleTopY 上：canvas 高度随窗口比例变，
         // 只按「离底固定 200」算，宽屏会把台面顶到轨道下面（实机就是这么露出地板的）。
-        float halfH = root != null && root.rect.height > 1f ? root.rect.height * 0.5f : 540f;
-        rt.sizeDelta = new Vector2(0f, halfH + ConsoleTopY);
         rt.anchoredPosition = Vector2.zero;
-        consoleRt = rt;
+        rt.anchorMax=new Vector2(1f,.5f);
+        rt.sizeDelta=new Vector2(0,ConsoleTopY);
 
         Image img = go.GetComponent<Image>();
         // alpha 0.90 是一整块纯黑死区（占屏高约 1/3，透不出地板）。降到 0.70，
         // 让湿地板的反光透上来一层，台面才像"罩在地板上的玻璃操作台"而不是把画面切掉一刀。
-        UiSkin.Frame(img, new Color(0.016f, 0.048f, 0.064f, 0.89f),
+        UiSkin.Frame(img, new Color(0.016f, 0.048f, 0.064f, 0.96f),
             new Color(0.72f, 0.90f, 0.86f, 0.16f), 1, 20);
         img.raycastTarget = false;
 
@@ -752,7 +794,7 @@ public class CombatView : MonoBehaviour
         ert.sizeDelta = new Vector2(0f, 2f);
         ert.anchoredPosition = Vector2.zero;
         Image eimg = edgeGo.GetComponent<Image>();
-        eimg.color = new Color(0.72f, 0.90f, 0.86f, 0.38f);
+        eimg.color = new Color32(200,158,91,224);
         eimg.raycastTarget = false;
 
         // 上沿内侧一层极淡的玻璃反光。只有 0.045 白，但它把台面从"黑块"里救出来。
@@ -791,117 +833,126 @@ public class CombatView : MonoBehaviour
     /// 左右两支生命维持罐。液面高度 = 血量比例，罐顶是铜阀口、罐底是金属底座。
     /// 之前是两条 330×8 的横条，数字再准也不像这个世界的血。
     /// </summary>
+    private static readonly Color DarkGlass=new Color32(9,27,30,223);
+    private InstrumentFace playerVessel, enemyVessel, crystals;
+    private TextMeshProUGUI fuel, counts, threatTitle, threatDetail;
+
     private void BuildVitalTanks()
     {
-        BuildTank("TankPlayer", false, new Color(0.62f, 0.94f, 0.84f, 0.90f), out playerLiquid, out playerSurface);
-        BuildTank("TankEnemy", true, new Color(0.92f, 0.44f, 0.52f, 0.88f), out enemyLiquid, out enemySurface);
+        playerVessel = Vessel("TankPlayer",false,new Color32(97,241,199,255));
+        enemyVessel = Vessel("TankEnemy",true,new Color32(255,111,118,255));
+        BuildReadouts();
     }
 
-    private void BuildTank(string name, bool right, Color tint, out RectTransform liquid, out RectTransform surface)
+    private InstrumentFace Vessel(string name,bool right,Color tint)
     {
-        GameObject go = new GameObject(name, typeof(RectTransform));
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.SetParent(root, false);
-        // 贴屏幕左右边：窗口比例一变，罐子也不会被切掉
-        float ax = right ? 1f : 0f;
-        rt.anchorMin = new Vector2(ax, 0.5f);
-        rt.anchorMax = new Vector2(ax, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(TankW, TankH);
-        float x = right ? -(TankMargin + TankW * 0.5f) : (TankMargin + TankW * 0.5f);
-        rt.anchoredPosition = new Vector2(x, ConsoleTopY + TankH * 0.5f);
+        var go = new GameObject(name,typeof(RectTransform));
+        var rt=(RectTransform)go.transform;
+        rt.SetParent(root,false);
+        rt.anchorMin=rt.anchorMax=new Vector2(right?1:0,.5f);
+        rt.sizeDelta=new Vector2(TankW,TankH);
+        rt.anchoredPosition=new Vector2((right?-1:1)*(TankMargin+TankW*.5f),ConsoleTopY+TankH*.5f);
+        AddSoft(rt,"Glow",Vector2.zero,new Vector2(225,TankH*1.14f),new Color(tint.r,tint.g,tint.b,.2f));
+        var label = UiSkin.CreatePanel(rt,"Readout",DarkGlass);
+        var center = new Vector2(.5f,.5f);
+        UiSkin.SetRect(label.gameObject,center,center,new Vector2(0,275-rt.anchoredPosition.y),
+            new Vector2(166,right?64:44));
+        UiSkin.Frame(label,DarkGlass,new Color32(171,133,78,255),1,10);
+        return InstrumentFace.Add(rt,InstrumentFace.Style.Vessel,tint);
+    }
 
-        AddSoft(rt, "Glow", new Vector2(0f, -TankH * 0.28f), new Vector2(TankW * 3.6f, TankH * 1.25f),
-            new Color(tint.r, tint.g, tint.b, 0.13f));
-
-        GameObject glassGo = new GameObject("Glass", typeof(RectTransform), typeof(Image));
-        RectTransform grt = glassGo.GetComponent<RectTransform>();
-        grt.SetParent(rt, false);
-        grt.anchorMin = Vector2.zero;
-        grt.anchorMax = Vector2.one;
-        grt.offsetMin = Vector2.zero;
-        grt.offsetMax = Vector2.zero;
-        Image glass = glassGo.GetComponent<Image>();
-        UiSkin.Frame(glass, TankGlassFill, TankGlassEdge, 1, 16);
-        glass.raycastTarget = false;
-
-        GameObject cavGo = new GameObject("Cavity", typeof(RectTransform));
-        RectTransform crt = cavGo.GetComponent<RectTransform>();
-        crt.SetParent(rt, false);
-        crt.anchorMin = new Vector2(0.5f, 0f);
-        crt.anchorMax = new Vector2(0.5f, 0f);
-        crt.pivot = new Vector2(0.5f, 0f);
-        crt.sizeDelta = new Vector2(TankW - 16f, TankInnerH);
-        crt.anchoredPosition = new Vector2(0f, 14f);
-
-        GameObject liqGo = new GameObject("Liquid", typeof(RectTransform), typeof(Image));
-        RectTransform lrt = liqGo.GetComponent<RectTransform>();
-        lrt.SetParent(crt, false);
-        lrt.anchorMin = new Vector2(0f, 0f);
-        lrt.anchorMax = new Vector2(1f, 0f);
-        lrt.pivot = new Vector2(0.5f, 0f);
-        lrt.sizeDelta = new Vector2(0f, TankInnerH);
-        lrt.anchoredPosition = Vector2.zero;
-        Image liq = liqGo.GetComponent<Image>();
-        liq.sprite = UiSkin.FrameSprite(new Color(1f, 1f, 1f, 0.92f), new Color(1f, 1f, 1f, 0f), 0, 10);
-        liq.type = Image.Type.Sliced;
-        liq.color = tint;
-        liq.raycastTarget = false;
-        liquid = lrt;
-
-        GameObject surfGo = new GameObject("Surface", typeof(RectTransform), typeof(Image));
-        RectTransform srt = surfGo.GetComponent<RectTransform>();
-        srt.SetParent(rt, false);
-        srt.anchorMin = new Vector2(0.5f, 0f);
-        srt.anchorMax = new Vector2(0.5f, 0f);
-        srt.pivot = new Vector2(0.5f, 0.5f);
-        srt.sizeDelta = new Vector2(TankW - 26f, 3f);
-        srt.anchoredPosition = new Vector2(0f, 14f + TankInnerH);
-        Image surf = surfGo.GetComponent<Image>();
-        surf.color = new Color(1f, 1f, 1f, 0.60f);
-        surf.raycastTarget = false;
-        surface = srt;
-
-        for (int i = 1; i <= 4; i++)
+    // 数字与读数底板放在同一层，避免场景内的旧文字落到玻璃板后。
+    public void AttachVitalLabels(TextMeshProUGUI player,TextMeshProUGUI enemy)
+    {
+        void PlaceLabel(InstrumentFace tank,TextMeshProUGUI text)
         {
-            GameObject tickGo = new GameObject("Tick" + i, typeof(RectTransform), typeof(Image));
-            RectTransform trt = tickGo.GetComponent<RectTransform>();
-            trt.SetParent(rt, false);
-            trt.anchorMin = new Vector2(1f, 0f);
-            trt.anchorMax = new Vector2(1f, 0f);
-            trt.pivot = new Vector2(1f, 0.5f);
-            trt.sizeDelta = new Vector2(9f, 1f);
-            trt.anchoredPosition = new Vector2(-11f, 14f + TankInnerH * (i / 5f));
-            Image timg = tickGo.GetComponent<Image>();
-            timg.color = new Color(1f, 1f, 1f, 0.20f);
-            timg.raycastTarget = false;
+            if (!text) return;
+            var panel=tank.transform.parent.Find("Readout");
+            text.transform.SetParent(panel,false);
+            UiSpecApply.Stretch(text.gameObject);
+            text.rectTransform.offsetMin=new Vector2(4,2);
+            text.rectTransform.offsetMax=new Vector2(-4,-2);
+            text.alignment=TextAlignmentOptions.Center;
+            text.raycastTarget=false;
+            text.enableWordWrapping=false;
+            text.fontSizeMax=text.fontSize;
+            text.fontSizeMin=14;
+            text.enableAutoSizing=true;
+            text.color=Ink;
         }
-
-        MakeBlock(rt, "Cap", new Vector2(0f, TankH * 0.5f - 8f), new Vector2(TankW + 12f, 10f),
-            new Color(0.32f, 0.26f, 0.20f, 0.80f));
-        MakeBlock(rt, "Pipe", new Vector2(0f, TankH * 0.5f + 3f), new Vector2(10f, 18f),
-            new Color(0.40f, 0.30f, 0.22f, 0.80f));
-        MakeBlock(rt, "Base", new Vector2(0f, -TankH * 0.5f + 6f), new Vector2(TankW + 16f, 9f),
-            new Color(0.16f, 0.20f, 0.22f, 0.88f));
+        PlaceLabel(playerVessel,player);
+        PlaceLabel(enemyVessel,enemy);
     }
 
-    /// <summary>血量 → 罐里的液面。</summary>
-    public void SetHpBars(int playerHp, int playerMax, int enemyHp, int enemyMax)
+    public void SetHpBars(int playerHp,int playerMax,int enemyHp,int enemyMax)
     {
-        float pr = playerMax > 0 ? Mathf.Clamp01((float)playerHp / playerMax) : 1f;
-        float er = enemyMax > 0 ? Mathf.Clamp01((float)enemyHp / enemyMax) : 1f;
-        ApplyLiquid(playerLiquid, playerSurface, pr);
-        ApplyLiquid(enemyLiquid, enemySurface, er);
-        lastPlayerRatio = pr;
-        lastEnemyRatio = er;
+        float p = playerMax>0 ? Mathf.Clamp01((float)playerHp/playerMax) : 0;
+        float e = enemyMax>0 ? Mathf.Clamp01((float)enemyHp/enemyMax) : 0;
+        playerVessel.Fill(p,lastPlayerRatio<0);
+        enemyVessel.Fill(e,lastEnemyRatio<0);
+        lastPlayerRatio=p;lastEnemyRatio=e;
     }
 
-    private static void ApplyLiquid(RectTransform liquid, RectTransform surface, float ratio)
+    private void BuildReadouts()
     {
-        if (liquid == null) return;
-        float h = Mathf.Max(3f, TankInnerH * Mathf.Clamp01(ratio));
-        liquid.sizeDelta = new Vector2(liquid.sizeDelta.x, h);
-        if (surface != null) surface.anchoredPosition = new Vector2(0f, 14f + h);
+        var c=new Vector2(.5f,.5f);
+        RectTransform Panel(string id,float x,Color tint)
+        {
+            var go=new GameObject(id,typeof(RectTransform));
+            go.transform.SetParent(root,false);
+            UiSkin.SetRect(go,c,c,new Vector2(x,-361),new Vector2(334,126));
+            InstrumentFace.Add(go.transform,InstrumentFace.Style.Readout,tint);
+            return (RectTransform)go.transform;
+        }
+        var left=Panel("EnergyMeter",-710,Mint);
+        fuel=MakeText("Available",left,"",23,Mint,TextAlignmentOptions.Center,
+            new Vector2(0,37),new Vector2(300,30));
+        crystals=InstrumentFace.Add(left,InstrumentFace.Style.Charge,new Color32(76,237,204,255));
+        UiSkin.SetRect(crystals.gameObject,c,c,new Vector2(0,1),new Vector2(276,34));
+        counts=MakeText("Piles",left,"",17,Ink,TextAlignmentOptions.Center,
+            new Vector2(0,-32),new Vector2(308,26));
+
+        var right=Panel("Incoming",710,Red);
+        MakeText("Caption",right,"敌方下一招",16,FieldGold,TextAlignmentOptions.Center,
+            new Vector2(0,38),new Vector2(276,24));
+        threatTitle=MakeText("Move",right,"",24,Ink,TextAlignmentOptions.Center,
+            new Vector2(0,5),new Vector2(300,34));
+        threatDetail=MakeText("Threat",right,"",19,new Color32(255,162,143,255),TextAlignmentOptions.Center,
+            new Vector2(0,-32),new Vector2(308,30));
+        foreach(var line in new[]{fuel,threatTitle,threatDetail})
+        {
+            line.enableWordWrapping=false;
+            line.fontSizeMax=line.fontSize;
+            line.fontSizeMin=14;
+            line.enableAutoSizing=true;
+        }
+        for(int i=0;i<2;++i)
+        {
+            float y=BandY+BandMesh.LaneOffset(i==0,SlotH);
+            var col=i==0?new Color32(255,170,151,255):new Color32(144,240,214,255);
+            MakeText("Lane"+i,root,i==0?"敌方":"我方",18,col,TextAlignmentOptions.Center,
+                new Vector2(-809,y),new Vector2(92,30));
+        }
+    }
+
+    private (int,int,int,int,int) lastEnergy;
+    private (string,int,int,bool,int,int) lastAttack;
+    private void ReadInstruments(CombatSim sim,Act next)
+    {
+        int cost = hovered>=0 && hovered<sim.Hand.Count ? sim.EffectiveCost(sim.Hand[hovered]) : -1;
+        // 停表和悬停时战斗仍逐帧请求刷新，同一读数不重复拼接文字。
+        var energy=(sim.Energy,sim.EnergyCap,cost,sim.DrawPileCount,sim.DiscardPileCount);
+        var attack=(next?.Name,next?.End??0,next?.Damage??0,next?.Armor??false,next?.Rift??0,sim.Tick);
+        if (energy.Equals(lastEnergy) && attack.Equals(lastAttack)) return;
+        lastEnergy=energy;
+        lastAttack=attack;
+        crystals.Charge(sim.EnergyCap,sim.Energy,Mathf.Max(0,cost));
+        fuel.text="灵能   "+sim.Energy+" / "+sim.EnergyCap+(cost>=0 ? "      费用 "+cost : "");
+        fuel.color=cost>sim.Energy?new Color32(255,152,125,255):Mint;
+        counts.text="待抽  "+sim.DrawPileCount+"      /      弃牌  "+sim.DiscardPileCount;
+        threatTitle.text=next!=null?next.Name:"等待行动";
+        threatDetail.text=next==null ? "" : Mathf.Max(1,next.End-sim.Tick)+" 格后命中    "+next.Damage+" 伤害"
+            +(next.Armor?" · 霸体":"")+(next.Rift>0?" · 裂隙":"");
     }
 
     /// <summary>右上角层数表盘：外圈 10 个点代表十层，亮到第几层就是第几层。</summary>
@@ -920,17 +971,7 @@ public class CombatView : MonoBehaviour
         AddSoft(rt, "DialBack", Vector2.zero, new Vector2(210f, 210f), new Color(0.01f, 0.02f, 0.03f, 0.60f));
         rt.GetChild(rt.childCount - 1).SetAsFirstSibling();
 
-        GameObject ringGo = new GameObject("Ring", typeof(RectTransform), typeof(Image));
-        RectTransform rrt = ringGo.GetComponent<RectTransform>();
-        rrt.SetParent(rt, false);
-        rrt.anchorMin = new Vector2(0.5f, 0.5f);
-        rrt.anchorMax = new Vector2(0.5f, 0.5f);
-        rrt.pivot = new Vector2(0.5f, 0.5f);
-        rrt.sizeDelta = new Vector2(104f, 104f);
-        Image ring = ringGo.GetComponent<Image>();
-        ring.sprite = DialRingSprite();
-        ring.color = new Color(0.72f, 0.90f, 0.86f, 0.50f);
-        ring.raycastTarget = false;
+        InstrumentFace.Add(rt,InstrumentFace.Style.Dial,FieldGold);
 
         for (int i = 0; i < 10; i++)
         {
@@ -951,37 +992,10 @@ public class CombatView : MonoBehaviour
             dialDots.Add(dot);
         }
 
-        dialText = MakeText("DialText", rt, "第 1 层", 13, new Color(0.72f, 0.90f, 0.86f, 0.95f),
+        dialText = MakeText("DialText", rt, "第 1 层", 15, new Color(0.72f, 0.90f, 0.86f, 0.95f),
             TextAlignmentOptions.Center, Vector2.zero, new Vector2(90f, 20f));
     }
 
-    private static Sprite dialRing;
-
-    private static Sprite DialRingSprite()
-    {
-        if (dialRing != null) return dialRing;
-        const int n = 128;
-        Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        Color[] px = new Color[n * n];
-        float c = (n - 1) * 0.5f;
-        for (int y = 0; y < n; y++)
-        {
-            for (int x = 0; x < n; x++)
-            {
-                float dx = (x - c) / c;
-                float dy = (y - c) / c;
-                float d = Mathf.Sqrt(dx * dx + dy * dy);
-                float a = Mathf.Clamp01(1f - Mathf.Abs(d - 0.86f) / 0.11f);
-                px[y * n + x] = new Color(1f, 1f, 1f, a * a);
-            }
-        }
-        tex.SetPixels(px);
-        tex.Apply(false, false);
-        dialRing = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f, 0,
-            SpriteMeshType.FullRect);
-        return dialRing;
-    }
 
     public void SetStageLabel(int stage)
     {
@@ -1023,74 +1037,11 @@ public class CombatView : MonoBehaviour
         rt.anchorMin = new Vector2(0.5f, 0.5f);
         rt.anchorMax = new Vector2(0.5f, 0.5f);
         rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(SlotCount * CardW, CardH);
+        rt.sizeDelta = new Vector2(1030f, CardH);
         rt.anchoredPosition = new Vector2(0f, HandY);
         // 乙：整排手牌缩到 0.82。不缩的话 224 高的卡会压到下面那条敌方轨道。
         rt.localScale = new Vector3(HandScale, HandScale, 1f);
 
-        // 卡架：手牌不再"平摊在地板上"。
-        // 后面一层托底柔光（HandRailGlow，压在卡后），前面一条玻璃槽口（HandRail，压在卡前），
-        // 卡片看起来是插在槽里立着的。宽度/位置在 LayoutHand 里按实际手牌宽度改，这里只建节点。
-        GameObject glowGo = new GameObject("HandRailGlow", typeof(RectTransform), typeof(Image));
-        RectTransform glowRt = glowGo.GetComponent<RectTransform>();
-        glowRt.SetParent(rt, false);
-        glowRt.anchorMin = new Vector2(0.5f, 0.5f);
-        glowRt.anchorMax = new Vector2(0.5f, 0.5f);
-        glowRt.pivot = new Vector2(0.5f, 0.5f);
-        glowRt.sizeDelta = new Vector2(760f, 150f);
-        glowRt.anchoredPosition = new Vector2(0f, -CardH * 0.5f + 10f);
-        Image glowImg = glowGo.GetComponent<Image>();
-        glowImg.sprite = CardMotes.SoftSprite();
-        glowImg.color = new Color(0.46f, 0.88f, 0.80f, 0.11f);
-        glowImg.raycastTarget = false;
-        handRailGlow = glowRt;
-
-        GameObject railGo = new GameObject("HandRail", typeof(RectTransform), typeof(Image));
-        RectTransform railRt = railGo.GetComponent<RectTransform>();
-        railRt.SetParent(rt, false);
-        railRt.anchorMin = new Vector2(0.5f, 0.5f);
-        railRt.anchorMax = new Vector2(0.5f, 0.5f);
-        railRt.pivot = new Vector2(0.5f, 0.5f);
-        railRt.sizeDelta = new Vector2(760f, 34f);
-        railRt.anchoredPosition = new Vector2(0f, -CardH * 0.5f - 15f);
-        Image railImg = railGo.GetComponent<Image>();
-        UiSkin.Frame(railImg, new Color(0.055f, 0.085f, 0.095f, 0.95f),
-            new Color(0.70f, 1.00f, 0.95f, 0.40f), 1, 10);
-        railImg.raycastTarget = false;
-        handRail = railRt;
-
-        // 槽口上沿的一道细高光：卡是"插进去"的，不是"摊"在上面的。
-        GameObject lipGo = new GameObject("HandRailLip", typeof(RectTransform), typeof(Image));
-        RectTransform lipRt = lipGo.GetComponent<RectTransform>();
-        lipRt.SetParent(rt, false);
-        lipRt.anchorMin = new Vector2(0.5f, 0.5f);
-        lipRt.anchorMax = new Vector2(0.5f, 0.5f);
-        lipRt.pivot = new Vector2(0.5f, 0.5f);
-        lipRt.sizeDelta = new Vector2(760f, 3f);
-        lipRt.anchoredPosition = new Vector2(0f, -CardH * 0.5f + 1f);
-        Image lipImg = lipGo.GetComponent<Image>();
-        lipImg.color = new Color(0.84f, 1f, 0.97f, 0.52f);
-        lipImg.raycastTarget = false;
-        handRailLip = lipRt;
-
-        // 两端小支撑：没有它，整条架子读起来像一条悬空白线。
-        handRailCaps = new RectTransform[2];
-        for (int ci = 0; ci < 2; ci++)
-        {
-            GameObject capGo = new GameObject("HandRailCap", typeof(RectTransform), typeof(Image));
-            RectTransform capRt = capGo.GetComponent<RectTransform>();
-            capRt.SetParent(rt, false);
-            capRt.anchorMin = new Vector2(0.5f, 0.5f);
-            capRt.anchorMax = new Vector2(0.5f, 0.5f);
-            capRt.pivot = new Vector2(0.5f, 0.5f);
-            capRt.sizeDelta = new Vector2(16f, 46f);
-            capRt.anchoredPosition = new Vector2(ci == 0 ? -400f : 400f, -CardH * 0.5f - 24f);
-            Image capImg = capGo.GetComponent<Image>();
-            UiSkin.Frame(capImg, new Color(0.045f, 0.070f, 0.080f, 0.92f),
-                new Color(0.62f, 0.90f, 0.86f, 0.22f), 1, 6);
-            capImg.raycastTarget = false;
-            handRailCaps[ci] = capRt;
-        }
 
         return rt;
     }
@@ -1200,14 +1151,20 @@ public class CombatView : MonoBehaviour
             RefreshAffordable(sim);
             return;
         }
+        if (hovered >= sim.Hand.Count) hovered = -1;
         handSignature = sig;
 
-        while (cards.Count < sim.Hand.Count) cards.Add(CreateCardSlot());
+        while (cards.Count < sim.Hand.Count)
+        {
+            var next = CreateCardSlot();
+            next.rt.gameObject.SetActive(false);
+            cards.Add(next);
+        }
         for (int i = 0; i < cards.Count; i++)
         {
             bool used = i < sim.Hand.Count;
+            cards[i].fresh = used && !cards[i].rt.gameObject.activeSelf;
             cards[i].rt.gameObject.SetActive(used);
-            if (cards[i].shadow != null) cards[i].shadow.gameObject.SetActive(used);
             if (!used) continue;
             ApplyCard(cards[i], sim.Hand[i]);
         }
@@ -1216,164 +1173,110 @@ public class CombatView : MonoBehaviour
         RefreshAffordable(sim);
     }
 
+    internal static CardSlot PrintCard(Transform parent,CardDef card)
+    {
+        var slot=CreateFace(parent,null);
+        ApplyCard(slot,card);
+        slot.cost.text=card.Cost.ToString();
+        slot.hint.text=HintFor(card,card.Duration,card.Damage,card.Block);
+        return slot;
+    }
+
+    private static CardSlot CreateFace(Transform parent,CombatView owner)
+    {
+        TextMeshProUGUI Write(string key,Transform p,string text,int size,Color color,TextAlignmentOptions align,
+            Vector2 point,Vector2 dims)
+        {
+            if(owner!=null)return owner.MakeText(key,p,text,size,color,align,point,dims);
+            return UiSkin.CreateText(p,key,text,Vector2.one*.5f,Vector2.one*.5f,point,dims,size,color,align);
+        }
+        var go = new GameObject("Card",typeof(RectTransform),typeof(Image),typeof(Button),typeof(CanvasGroup));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent,false);
+        rt.sizeDelta = new Vector2(CardW,CardH);
+        var button = go.GetComponent<Button>();
+        button.transition = Selectable.Transition.None;
+        button.navigation = new Navigation {mode=Navigation.Mode.None};
+        var paper = go.GetComponent<Image>();
+        UiSkin.Frame(paper,new Color32(9,23,28,255),new Color32(95,73,41,255),1,12);
+        paper.raycastTarget = true;
+        var slot = new CardSlot {rt=rt,button=button,group=go.GetComponent<CanvasGroup>()};
+        var center = new Vector2(.5f,.5f);
+
+        // 只露出插画区。沿用原卡的帧动画，费用和描述另行排版。
+        slot.stock = InstrumentFace.Add(rt,InstrumentFace.Style.Back,Mint);
+        var window = new GameObject("Window",typeof(RectTransform),typeof(RectMask2D));
+        window.transform.SetParent(rt,false);
+        UiSkin.SetRect(window,center,center,new Vector2(0,42),new Vector2(156,130));
+        slot.bg = UiSkin.CreatePanel(window.transform,"Illustration",Color.white);
+        UiSkin.SetRect(slot.bg.gameObject,center,center,new Vector2(0,-20),new Vector2(184,276));
+        slot.trim = InstrumentFace.Add(rt,InstrumentFace.Style.Card,Mint);
+        slot.cost = Write("CostText",rt,"",26,Ink,TextAlignmentOptions.Center,
+            new Vector2(-64,95),new Vector2(39,38));
+        slot.cost.fontStyle = FontStyles.Bold;
+        slot.kindTag = Write("KindTag",rt,"",17,Mint,TextAlignmentOptions.Center,
+            new Vector2(52,94),new Vector2(54,24));
+        var badge = UiSkin.CreatePanel(rt,"UpgradeBadge",FieldGold);
+        UiSkin.SetRect(badge.gameObject,center,center,new Vector2(55,-9),new Vector2(46,22));
+        UiSkin.Frame(badge,FieldGold,new Color32(119,87,38,255),1,5);
+        Write("Text",badge.transform,"强化",14,FieldInk,TextAlignmentOptions.Center,Vector2.zero,new Vector2(44,20));
+        slot.upgradeBadge = badge.gameObject;
+        slot.name = Write("Name",rt,"",22,Ink,TextAlignmentOptions.Center,
+            new Vector2(0,-42),new Vector2(146,30));
+        slot.name.enableAutoSizing=true;
+        slot.name.fontSizeMin=14;slot.name.fontSizeMax=22;
+        slot.name.enableWordWrapping=false;
+        slot.hint = Write("Hint",rt,"",17,Ink,TextAlignmentOptions.Center,
+            new Vector2(0,-84),new Vector2(143,43));
+        slot.hint.enableAutoSizing=true;
+        slot.hint.fontSizeMin=11;slot.hint.fontSizeMax=17;
+        slot.hint.enableWordWrapping=false;
+        slot.hint.color = new Color32(230,239,231,255);
+
+        return slot;
+    }
+
     private CardSlot CreateCardSlot()
     {
-        // 卡影：先建，sibling 在卡片前面 → 永远垫在卡后。软贴图圆点压暗，贴在卡底。
-        GameObject shadowGo = new GameObject("CardShadow", typeof(RectTransform), typeof(Image));
-        RectTransform shrt = shadowGo.GetComponent<RectTransform>();
-        shrt.SetParent(handRow, false);
-        shrt.anchorMin = new Vector2(0.5f, 0.5f);
-        shrt.anchorMax = new Vector2(0.5f, 0.5f);
-        shrt.pivot = new Vector2(0.5f, 0.5f);
-        shrt.sizeDelta = new Vector2(CardW * 1.06f, 34f);
-        shrt.anchoredPosition = new Vector2(0f, -CardH * 0.5f + 12f);
-        Image shimg = shadowGo.GetComponent<Image>();
-        shimg.sprite = CardMotes.SoftSprite();
-        shimg.color = new Color(0.01f, 0.015f, 0.02f, 0.55f);
-        shimg.raycastTarget = false;
-
-        GameObject go = new GameObject("Card", typeof(RectTransform), typeof(Image), typeof(Button),
-            typeof(CanvasGroup));
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.SetParent(handRow, false);
-        rt.anchorMin = new Vector2(0.5f, 0.5f);
-        rt.anchorMax = new Vector2(0.5f, 0.5f);
-        rt.pivot = new Vector2(0.5f, 0.5f);
-        rt.sizeDelta = new Vector2(CardW, CardH);
-
-        Image bg = go.GetComponent<Image>();
-        bg.raycastTarget = true;
-        bg.preserveAspect = false;
-
-        CardSlot slot = new CardSlot();
-        slot.rt = rt;
-        slot.bg = bg;
-        slot.button = go.GetComponent<Button>();
-        slot.group = go.GetComponent<CanvasGroup>();
-        slot.shadow = shrt;
-
-        GameObject costGo = new GameObject("Cost", typeof(RectTransform), typeof(Image));
-        RectTransform crt = costGo.GetComponent<RectTransform>();
-        crt.SetParent(rt, false);
-        crt.anchorMin = new Vector2(0f, 1f);
-        crt.anchorMax = new Vector2(0f, 1f);
-        crt.pivot = new Vector2(0.5f, 0.5f);
-        crt.sizeDelta = new Vector2(38f, 38f);
-        crt.anchoredPosition = new Vector2(26f, -26f);
-        Image costBg = costGo.GetComponent<Image>();
-        UiSkin.Circle(costBg, Ink);
-        costBg.raycastTarget = false;
-        slot.costBg = costBg;
-        slot.cost = MakeText("CostText", costGo.transform, "1", 22, new Color(0.10f, 0.08f, 0.14f),
-            TextAlignmentOptions.Center, Vector2.zero, new Vector2(38f, 38f));
-
-        // 顶部一条类型色：不看字也能分出"这五张里哪几张是防守"。
-        GameObject barGo = new GameObject("KindBar", typeof(RectTransform), typeof(Image));
-        RectTransform brt = barGo.GetComponent<RectTransform>();
-        brt.SetParent(rt, false);
-        brt.anchorMin = new Vector2(0.5f, 1f);
-        brt.anchorMax = new Vector2(0.5f, 1f);
-        brt.pivot = new Vector2(0.5f, 1f);
-        brt.sizeDelta = new Vector2(CardW - 16f, 5f);
-        brt.anchoredPosition = new Vector2(0f, -7f);
-        slot.kindBar = barGo.GetComponent<Image>();
-        slot.kindBar.raycastTarget = false;
-
-        // 强化牌的小角标：手牌里 5 张挤在一起，名字末尾那个 "+" 很容易被忽略。
-        // 常驻建出来，没强化就 SetActive(false) —— 手牌每帧不重建，开关比反复建节点便宜。
-        GameObject badgeGo = new GameObject("UpgradeBadge", typeof(RectTransform), typeof(Image));
-        RectTransform ubrt = badgeGo.GetComponent<RectTransform>();
-        ubrt.SetParent(rt, false);
-        ubrt.anchorMin = new Vector2(0.5f, 1f);
-        ubrt.anchorMax = new Vector2(0.5f, 1f);
-        ubrt.pivot = new Vector2(1f, 0.5f);
-        ubrt.sizeDelta = new Vector2(44f, 15f);
-        // -44：类型标签占 17~35、名字从 -76 起、卡面图标顶边约 -57，这条 36~51 的空带正好塞得下
-        ubrt.anchoredPosition = new Vector2(CardW * 0.5f - 9f, -44f);
-        Image badgeBg = badgeGo.GetComponent<Image>();
-        UiSkin.Frame(badgeBg, new Color(0.42f, 0.86f, 0.76f, 0.96f), new Color(0.06f, 0.10f, 0.11f, 0.5f), 1, 7);
-        badgeBg.raycastTarget = false;
-        MakeText("Text", badgeGo.transform, "强化", 10, new Color(0.07f, 0.09f, 0.11f),
-            TextAlignmentOptions.Center, Vector2.zero, new Vector2(44f, 15f));
-        slot.upgradeBadge = badgeGo;
-
-        // 2026-12-11 反馈"玻璃框上面的小字太小太隐蔽"：12px 提到 17px，加粗，再压一道深色描边，
-        // 压在亮色卡面上也能读清。位置跟着往上一点，别和费用圆挤在一条线上。
-        slot.kindTag = MakeText("KindTag", rt, "", 17, Mint, TextAlignmentOptions.Right,
-            new Vector2(0f, -25f), new Vector2(CardW - 54f, 22f));
-        slot.kindTag.rectTransform.anchorMin = new Vector2(0.5f, 1f);
-        slot.kindTag.rectTransform.anchorMax = new Vector2(0.5f, 1f);
-        slot.kindTag.rectTransform.pivot = new Vector2(1f, 0.5f);
-        slot.kindTag.rectTransform.anchoredPosition = new Vector2(CardW * 0.5f - 9f, -25f);
-        slot.kindTag.fontStyle = FontStyles.Bold;
-        slot.kindTag.outlineWidth = 0.18f;
-        slot.kindTag.outlineColor = new Color32(6, 12, 16, 255);
-
-        slot.name = MakeText("Name", rt, "", 21, Ink, TextAlignmentOptions.Center,
-            new Vector2(0f, -59f), new Vector2(CardW - 12f, 25f));
-        slot.hint = MakeText("Hint", rt, "", 13, Dim, TextAlignmentOptions.Center,
-            new Vector2(0f, -87f), new Vector2(CardW - 17f, 34f));
-        slot.hint.enableAutoSizing = true;
-        slot.hint.fontSizeMin = 10f;
-        slot.hint.fontSizeMax = 15f;
-        slot.hint.enableWordWrapping = false;
-        slot.hint.color = new Color32(217,234,228,255);
-
-        CombatCardHover hover = go.AddComponent<CombatCardHover>();
-        hover.rt = rt;
-
+        var slot=CreateFace(handRow,this);
+        var rt=slot.rt;
+        var go=rt.gameObject;
         int captured = -1;
-        slot.button.onClick.AddListener(() => { if (captured >= 0 && CardClicked != null) CardClicked(captured); });
-        slot.capture = c => captured = c;
+        slot.button.onClick.AddListener(() => { if (captured >= 0) CardClicked?.Invoke(captured); });
+        slot.capture = i => captured=i;
+        var hover = go.AddComponent<CombatCardHover>();
+        hover.rt=rt;
         hover.onFocus = active => {
-            if (active) hovered = captured;
-            else if (hovered == captured) hovered = -1;
+            if (active) hovered=captured;
+            else if (hovered==captured) hovered=-1;
         };
         return slot;
     }
 
-    private void ApplyCard(CardSlot slot, CardDef def)
+    private static void ApplyCard(CardSlot slot, CardDef def)
     {
-        Sprite face = Resources.Load<Sprite>("Art/Cards/" + CardLibrary.BaseId(def.Id));
-        if (face != null) slot.bg.sprite = face;
-        // 卡面的玻璃瓶里是 3 帧液体，手牌这里也让它动起来（奖励/商店走 CardView）。
-        CardFlow.Bind(slot.bg, CardLibrary.BaseId(def.Id), face);
-        slot.bg.color = Color.white;
-        slot.name.text = def.Name;
-        slot.shownDuration = def.Duration;
-        slot.hint.text = HintFor(def, def.Duration);
-        slot.cost.text = def.Cost.ToString();
-
-        // 类型配色：色条 + 右上角标签 + 名字 + 费用圆，四处同一个色调，扫一眼就知道该不该留。
-        Color kind = CardPalette.Of(def.Kind);
-        if (slot.kindBar != null) slot.kindBar.color = kind;
-        if (slot.kindTag != null)
-        {
-            slot.kindTag.text = CardPalette.Label(def.Kind);
-            slot.kindTag.color = new Color(kind.r, kind.g, kind.b, 1f);
-        }
-        slot.name.color = new Color(
-            Mathf.Lerp(kind.r, 0.953f, 0.55f),
-            Mathf.Lerp(kind.g, 0.937f, 0.55f),
-            Mathf.Lerp(kind.b, 0.902f, 0.55f), 1f);
-        if (slot.cost != null)
-        {
-            slot.cost.text = def.Cost.ToString();
-            slot.cost.color = CardPalette.OnKind(def.Kind);
-        }
-        if (slot.costBg != null) slot.costBg.color = kind;
-
-        if (slot.upgradeBadge != null) slot.upgradeBadge.SetActive(CardLibrary.IsUpgraded(def.Id));
+        string id=CardLibrary.BaseId(def.Id);
+        var face=Resources.Load<Sprite>("Art/Cards/"+id);
+        slot.bg.sprite=face;
+        CardFlow.Bind(slot.bg,id,face);
+        slot.name.text=def.Name;
+        slot.shownDuration=-1;
+        slot.kindTag.text=CardPalette.Label(def.Kind);
+        slot.kindTag.color=CardPalette.Of(def.Kind);
+        slot.cost.color=CardPalette.OnKind(def.Kind);
+        slot.upgradeBadge.SetActive(CardLibrary.IsUpgraded(def.Id));
     }
 
-    private static string HintFor(CardDef def, int duration)
+    private static string HintFor(CardDef def, int duration, int damage, int block)
     {
+        string special = CardLibrary.SpecialHint(def,duration,damage,block);
+        if (special != null) return special;
         string head = duration + " 格 · ";
         string text;
         switch (def.Kind)
         {
             case CardKind.Guard:
-                text = head + "格挡 " + def.Block;
+                text = head + "格挡 " + block;
                 if (def.GaugeGainMul > 1f)
                     text += "\n回收挡下伤害的 " + Mathf.RoundToInt(def.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "%";
                 break;
@@ -1386,8 +1289,8 @@ public class CombatView : MonoBehaviour
                 return text;
             default:
                 text = def.HitsPerTick > 0
-                    ? head + "每格伤害 " + def.Damage
-                    : head + "伤害 " + def.Damage;
+                    ? head + "每格伤害 " + damage
+                    : head + "伤害 " + damage;
                 if (def.Heal > 0) text += "\n生命 +" + def.Heal;
                 if (def.SelfDamage > 0) text += "\n自伤 " + def.SelfDamage;
                 break;
@@ -1405,55 +1308,27 @@ public class CombatView : MonoBehaviour
     private void LayoutHand(int count, bool instant)
     {
         float total = count * CardW + Mathf.Max(0, count - 1) * CardGap;
-        float scale = Mathf.Min(HandScale, 1210f / Mathf.Max(1f, total));
+        float scale = Mathf.Min(HandScale, 1030f / Mathf.Max(1f, total));
         handRow.localScale = new Vector3(scale,scale,1f);
-        // 卡架跟着手牌宽度走：rail 要压在卡片前面，所以每次重排都提到 handRow 最上层。
-        if (handRail != null)
-        {
-            handRail.sizeDelta = new Vector2(total + 96f, 34f);
-            handRail.anchoredPosition = new Vector2(0f, -CardH * 0.5f - 15f);
-            handRail.SetAsLastSibling();
-            if (handRailLip != null)
-            {
-                handRailLip.sizeDelta = new Vector2(total + 96f, 3f);
-                handRailLip.anchoredPosition = new Vector2(0f, -CardH * 0.5f + 1f);
-                handRailLip.SetAsLastSibling();
-            }
-            if (handRailCaps != null)
-            {
-                float capX = (total + 96f) * 0.5f - 10f;
-                for (int ci = 0; ci < handRailCaps.Length; ci++)
-                {
-                    if (handRailCaps[ci] == null) continue;
-                    handRailCaps[ci].anchoredPosition = new Vector2(ci == 0 ? -capX : capX, -CardH * 0.5f - 24f);
-                    handRailCaps[ci].SetAsLastSibling();
-                }
-            }
-        }
-        if (handRailGlow != null)
-        {
-            handRailGlow.sizeDelta = new Vector2(total + 280f, 150f);
-            handRailGlow.anchoredPosition = new Vector2(0f, -CardH * 0.5f + 10f);
-        }
+
         for (int i = 0; i < count; i++)
         {
             CardSlot slot = cards[i];
             float x = -total * 0.5f + CardW * 0.5f + i * (CardW + CardGap);
             Vector2 target = new Vector2(x, 0f);
             slot.capture(i);
-            if (slot.shadow != null)
-                slot.shadow.anchoredPosition = new Vector2(x, -CardH * 0.5f + 10f);
-            if (instant)
-            {
-                slot.rt.anchoredPosition = target;
-                slot.rt.localScale = Vector3.one;
-            }
+            slot.rt.DOKill();
+            slot.rt.localScale = Vector3.one;
+            if (instant) slot.rt.anchoredPosition = target;
             else
             {
-                slot.rt.DOKill();
-                slot.rt.anchoredPosition = target;
-                slot.rt.localScale = new Vector3(0.9f, 0.9f, 1f);
-                slot.rt.DOScale(1f, 0.16f).SetEase(Ease.OutBack);
+                if (slot.fresh)
+                {
+                    slot.rt.anchoredPosition = target + new Vector2(-32,-63);
+                    slot.rt.localScale = Vector3.one*.86f;
+                }
+                slot.rt.DOScale(hovered==i ? 1.048f : 1f,.14f).SetEase(Ease.OutQuad);
+                slot.rt.DOAnchorPos(target,.18f).SetEase(Ease.OutCubic);
             }
         }
     }
@@ -1475,18 +1350,18 @@ public class CombatView : MonoBehaviour
         GameObject go = new GameObject("SpeedBar", typeof(RectTransform));
         RectTransform rt = go.GetComponent<RectTransform>();
         rt.SetParent(root, false);
-        rt.anchorMin = new Vector2(1f, 0f);
-        rt.anchorMax = new Vector2(1f, 0f);
-        rt.pivot = new Vector2(1f, 0f);
-        rt.sizeDelta = new Vector2(300f, 40f);
-        rt.anchoredPosition = new Vector2(-24f, 16f);
+        rt.anchorMin = new Vector2(.5f, .5f);
+        rt.anchorMax = rt.pivot = rt.anchorMin;
+        rt.sizeDelta = new Vector2(334f, 76f);
+        rt.anchoredPosition = new Vector2(710,-479);
         speedBar = rt;
 
-        string[] labels = { "1×", "2×", "停止" };
-        float[] widths = { 86f, 86f, 84f };
+        string[] labels = { "1×", "2×", "停表", "走一格" };
+        float[] widths = { 63f, 63f, 79f, 105f };
         const float gap = 8f;
-        float total = widths[0] + widths[1] + widths[2] + gap * 2f;
-        float x = (300f - total) * 0.5f;
+        float x = 0;
+        MakeText("Keys",rt,"Tab 切速        空格停表        右方向键单步",16,
+            new Color32(194,218,212,255),TextAlignmentOptions.Center,new Vector2(0,20),new Vector2(352,24));
 
         speedBtnBg = new Image[labels.Length];
         speedBtnText = new TextMeshProUGUI[labels.Length];
@@ -1498,8 +1373,8 @@ public class CombatView : MonoBehaviour
             brt.anchorMin = new Vector2(0f, 0.5f);
             brt.anchorMax = new Vector2(0f, 0.5f);
             brt.pivot = new Vector2(0f, 0.5f);
-            brt.sizeDelta = new Vector2(widths[i], 32f);
-            brt.anchoredPosition = new Vector2(x, 0f);
+            brt.sizeDelta = new Vector2(widths[i], 42f);
+            brt.anchoredPosition = new Vector2(x, -15f);
             x += widths[i] + gap;
 
             Image bg = bgGo.GetComponent<Image>();
@@ -1516,9 +1391,32 @@ public class CombatView : MonoBehaviour
             int captured = i;
             Button btn = bgGo.GetComponent<Button>();
             btn.targetGraphic = bg;
+            btn.navigation = new Navigation { mode = Navigation.Mode.None };
             btn.transition = Selectable.Transition.None;
+            BrassPlate.Fit(btn);
             btn.onClick.AddListener(() => { if (onPick != null) onPick(captured); });
         }
+        safetyBadge = UiSkin.CreatePanel(root, "SafetyStop", SpeedIdleFill);
+        UiSkin.SetRect(safetyBadge.gameObject,Vector2.one*.5f,Vector2.one*.5f,new Vector2(-710,-494),new Vector2(272,42));
+        safetyBadge.raycastTarget = true;
+        var toggle = safetyBadge.gameObject.AddComponent<Button>();
+        BrassPlate.Fit(toggle);
+        toggle.navigation = new Navigation { mode = Navigation.Mode.None };
+        toggle.onClick.AddListener(() => onPick(4));
+        safetyLabel = MakeText("SafetyStatus",safetyBadge.transform,"",18,SpeedIdleText,
+            TextAlignmentOptions.Center,Vector2.zero,new Vector2(202,40));
+        MakeText("DeckKeys",safetyBadge.transform,"1 - 5    从左到右出牌",16,SpeedIdleText,
+            TextAlignmentOptions.Center,new Vector2(0,36),new Vector2(260,26));
+    }
+
+    private Image safetyBadge;
+    private TextMeshProUGUI safetyLabel;
+    public void ShowSafety(bool active)
+    {
+        if (safetyLabel == null) return;
+        safetyLabel.text = active ? "致命前停表    /    开" : "致命前停表    /    关";
+        safetyLabel.color = active ? FieldGold : SpeedIdleText;
+        UiSkin.Frame(safetyBadge, SpeedIdleFill, active ? FieldGold : SpeedIdleBorder, 1, 8);
     }
 
     /// <summary>切档后的外观：选中的那颗填色、字变深墨色；没选中的是深玻璃 + 薄荷字。</summary>
@@ -1549,21 +1447,27 @@ public class CombatView : MonoBehaviour
         {
             if (!cards[i].rt.gameObject.activeSelf) continue;
             bool ok = sim.CanPlay(i, out _);
-            if (!ok && hovered == i) hovered = -1;
             if (i < sim.Hand.Count)
             {
                 CardDef def = sim.Hand[i];
                 cards[i].cost.text = sim.EffectiveCost(def).ToString();
                 int duration = sim.EffectiveDuration(def);
-                if (cards[i].shownDuration != duration)
+                int damage = sim.EffectiveDamage(def);
+                int block = sim.EffectiveBlock(def);
+                if (cards[i].shownDuration != duration || cards[i].shownDamage != damage || cards[i].shownBlock != block)
                 {
                     cards[i].shownDuration = duration;
-                    cards[i].hint.text = HintFor(def, duration);
+                    cards[i].shownDamage = damage;
+                    cards[i].shownBlock = block;
+                    cards[i].hint.text = HintFor(def, duration, damage, block);
                 }
             }
             // 0.58 压在一整块黑台面上几乎看不见（实机截图的"卸力"卡就快没了）。抬到 0.72：
             // 还是能一眼分出"出不了"，但不至于读成"这张牌不存在"。
-            cards[i].group.alpha = ok ? 1f : 0.72f;
+            cards[i].stock.Card(cards[i].kindTag.color,hovered==i,ok);
+            cards[i].trim.Card(cards[i].kindTag.color,hovered==i,ok);
+            cards[i].bg.color=ok?Color.white:new Color(.46f,.49f,.5f,1);
+            cards[i].group.alpha = ok || hovered==i ? 1f : .81f;
             cards[i].button.interactable = ok;
         }
     }
@@ -1575,7 +1479,16 @@ public class CombatView : MonoBehaviour
         // 同一条带子画两遍：先我方（垫在下面），再敌方（压在上面）。
         // 谁的方块盖住谁的格子，在画面上就是"撞上了"——和 CombatSim 的整格占位是同一套规则。
         // 方块本体不再建 Image：全部进 BandMesh 的梯形顶点（见 BandMesh.cs）。
-        if (bandMesh != null) bandMesh.SetFlowTime(Time.time);   // 液体流动：格子里那些柔光带 / 气泡靠它动
+        if (bandMesh != null && LivingLayer.Enabled) bandMesh.SetFlowTime(Time.time);   // 液体流动：格子里那些柔光带 / 气泡靠它动
+        if(bandMesh!=null && sim!=null)
+        {
+            if(bandMesh.animateFlow!=LivingLayer.Enabled)
+            {
+                bandMesh.animateFlow=LivingLayer.Enabled;
+                bandMesh.SetVerticesDirty();
+            }
+            bandMesh.ReadTime(sim.Tick);
+        }
         blockBuf.Clear();
         valueUsed = 0;
         // 先敌方后我方：BandMesh 按列表顺序画，后画的压住先画的。
@@ -1602,7 +1515,7 @@ public class CombatView : MonoBehaviour
             {
                 Act a = sim.Acts[i];
                 if (a.Owner != ActOwner.Enemy || a.Resolved || a.Cancelled) continue;
-                int offset = a.End - sim.Tick;
+                int offset = a.End - sim.Tick - 1;
                 if (offset < 0) offset = 0;
                 if (offset < best) { best = offset; cell = offset; incoming = a; }
             }
@@ -1616,8 +1529,10 @@ public class CombatView : MonoBehaviour
         if (hitHalo != null) hitHalo.gameObject.SetActive(show);
         if (hitGlow != null) hitGlow.gameObject.SetActive(show);
         if (hitLabelPlate != null) hitLabelPlate.gameObject.SetActive(show);
-        if (sim != null) SyncPlan(sim, cell, incoming != null && incoming.Armor);
-        if (hitLabel != null) hitLabel.text = show ? ("第 " + (cell + 1) + " 格命中   /   " + incoming.Damage + " 伤害" + (incoming.Armor ? " · 霸体" : "")) : "";
+        SyncEncounter(sim, incoming);
+        if(sim!=null) ReadInstruments(sim,incoming);
+        if (sim != null) SyncPlan(sim, cell, incoming);
+        if (hitLabel != null) hitLabel.text = show ? "第 "+(cell+1)+" 格命中" : "";
         if (!show) { hitCellShown = -1; return; }
         if (cell == hitCellShown) return;
         hitCellShown = cell;
@@ -1626,8 +1541,8 @@ public class CombatView : MonoBehaviour
         float cx = bandMesh != null ? bandMesh.XAt(cell + 0.5f, 0f)
             : -SlotCount * SlotW * 0.5f + cell * SlotW + SlotW * 0.5f;
         float glowX = bandMesh != null ? bandMesh.XAt(cell + 0.5f, 0.5f) : cx;
-        float caretY = BandY - SlotH * 0.5f - 12f;
-        float labelY = BandY - SlotH * 0.5f - 37f;
+        float caretY = BandY - SlotH * 0.5f - 9f;
+        float labelY = BandY - SlotH * 0.5f - 30f;
         if (hitGlow != null) hitGlow.rectTransform.anchoredPosition = new Vector2(glowX, 0f);
         if (hitHalo != null) hitHalo.rectTransform.anchoredPosition = new Vector2(cx, caretY);
         if (hitCaret != null) hitCaret.rectTransform.anchoredPosition = new Vector2(cx, caretY);
@@ -1650,7 +1565,7 @@ public class CombatView : MonoBehaviour
             if (a.Owner != owner) continue;
             if (a.Resolved || a.Cancelled) continue;
 
-            int offset = a.Start - sim.Tick;
+            int offset = a.Start - sim.Tick - 1;
             int len = a.End - a.Start + 1;
             if (offset + len <= 0) continue;          // 整块已经流过去
             if (offset >= SlotCount) continue;        // 还没进带子
@@ -1665,15 +1580,22 @@ public class CombatView : MonoBehaviour
             block.t0 = visStart;
             block.t1 = Mathf.Min(visStart + visLen, SlotCount);
             block.color = BlockColor(a, owner);
+            block.enemy = owner == ActOwner.Enemy;
             if (block.t1 > block.t0) blockBuf.Add(block);
 
-            int val = BlockValue(a);
-            if (val > 0)
+            int val = BlockValue(a)+(owner==ActOwner.Player?sim.ExtraStrike(a):0);
+            if (a.Owner == ActOwner.Player && CardLibrary.BaseId(a.CardId) == CardLibrary.Rupture)
+                val += sim.QueuedMarks(a.Id)*5;
+            if (a.Owner == ActOwner.Player && a.Kind == CardKind.Attack && sim.CellAt(a.End) == FieldCell.Clear)
+                val += 4;
+            if (a.Owner == ActOwner.Player && a.Kind == CardKind.Attack && sim.HasOpening(a.End, a.Id))
+                val += 6;
+            if (val > 0 || a.Owner == ActOwner.Player)
             {
                 // 数字压在这块牌「当前还留在带子上」的那一段的中心：牌被"现在"从左边吃掉时，
                 // 数字跟着可见段走，不会跑出带子外。
                 float centerT = (block.t0 + block.t1) * .5f;
-                PlaceValue(centerT, val, owner);
+                PlaceValue(centerT, val, a);
             }
         }
     }
@@ -1688,7 +1610,7 @@ public class CombatView : MonoBehaviour
         {
             // 多段牌（剥皮这类）现在一整张牌只画一条色块，数字写总伤，
             // 才对得上卡面文案里的「共 10 点」；单段牌就是它自己。
-            int span = a.End - a.Start + 1;
+            int span = a.End - a.Start + 1 - (a.Rift > 0 ? 1 : 0);
             return a.HitsPerTick > 0 && span > 1 ? a.Damage * span : a.Damage;
         }
         if (a.Block > 0) return a.Block;
@@ -1696,8 +1618,9 @@ public class CombatView : MonoBehaviour
     }
 
     /// <summary>把数字贴到带子的 t 坐标上（t=0 是最左格起点，t=SlotCount 是最右格终点）。</summary>
-    private void PlaceValue(float centerT, int value, ActOwner owner)
+    private void PlaceValue(float centerT, int value, Act action)
     {
+        var owner=action.Owner;
         if (valueLayer == null || bandMesh == null) return;
         TextMeshProUGUI t;
         if (valueUsed < valuePool.Count)
@@ -1706,21 +1629,44 @@ public class CombatView : MonoBehaviour
         }
         else
         {
-            t = MakeText("Val" + valuePool.Count, valueLayer, "", 34,
+            t = MakeText("Val" + valuePool.Count, valueLayer, "", 20,
                 new Color(1f, 1f, 1f, 1f), TextAlignmentOptions.Center, Vector2.zero, new Vector2(150f, 46f));
             t.overflowMode = TextOverflowModes.Overflow;
-            TMP_FontAsset nf = NumeralFont();
-            if (nf != null) t.font = nf;
+            t.enableWordWrapping=false;
+            t.enableAutoSizing=true;
+            t.fontSizeMin=14;
+            t.fontSizeMax=20;
+            var shade=t.gameObject.AddComponent<Shadow>();
+            shade.effectDistance=new Vector2(0,-1);
+            shade.effectColor=new Color(0,0,0,.62f);
+            t.rectTransform.sizeDelta=new Vector2(132,31);
             valuePool.Add(t);
         }
         valueUsed++;
         t.gameObject.SetActive(true);
-        t.text = value.ToString();
+        string label="伤害 "+value;
+        if(action.Threat==Threat.Echo)label="复现 "+value;
+        if(action.Threat==Threat.Bell)label=(action.Strikes<2?"终钟 ":"破钟 ")+value;
+        if(action.Threat==Threat.Frost)label=(action.Strikes==0?"冰封 ":"解冻 ")+value;
+        if(action.Threat==Threat.Air)label="缺氧 "+value;
+        if(owner==ActOwner.Player)
+        {
+            switch(action.Kind)
+            {
+                case CardKind.Guard: label="格挡 "+action.Block; break;
+                case CardKind.Stagger: label="卸力"; break;
+                case CardKind.Heal: label="生命 +"+action.Heal; break;
+                case CardKind.Draw: label="抽牌 "+action.Draw; break;
+            }
+        }
+        t.text=label;
         // 我方方块是亮色（青绿/蓝/金），数字用墨色；敌方是暗红，数字用近白 —— 对比度都照着底下色块取。
+        t.GetComponent<Shadow>().effectColor = owner==ActOwner.Player
+            ? new Color(1,1,1,.43f) : new Color(0,0,0,.78f);
         t.color = owner == ActOwner.Player
-            ? new Color(0.043f, 0.078f, 0.090f, 0.92f)
+            ? new Color(0.012f, 0.039f, 0.054f, 1f)
             : new Color(1f, 0.965f, 0.949f, 0.94f);
-        t.rectTransform.anchoredPosition = new Vector2(bandMesh.XAt(centerT, 0.5f), 0f);
+        t.rectTransform.anchoredPosition = new Vector2(bandMesh.XAt(centerT,BandMesh.Lane(owner==ActOwner.Enemy)),BandMesh.LaneOffset(owner==ActOwner.Enemy,SlotH));
     }
 
     private void HideUnusedValues()
@@ -1732,39 +1678,19 @@ public class CombatView : MonoBehaviour
         }
     }
 
-    /// <summary>
-    /// 数字字体：Barlow Semi Condensed SemiBold（SIL OFL 1.1，可随游戏分发）——是 Bahnschrift
-    /// 那种"工业刻度"观感的开源替代。TMP 资产在运行时建（动态 SDF），失败就退回工程默认字库。
-    /// </summary>
-    private static TMP_FontAsset NumeralFont()
-    {
-        if (numeralFontTried) return numeralFont;
-        numeralFontTried = true;
-        Font f = Resources.Load<Font>("Fonts/BarlowSemiCondensed-SemiBold");
-        if (f == null)
-        {
-            Debug.LogWarning("[数字] 没找到 Assets/Resources/Fonts/BarlowSemiCondensed-SemiBold.ttf，数字改用默认字库。");
-            return null;
-        }
-        numeralFont = TMP_FontAsset.CreateFontAsset(f);
-        if (numeralFont != null) numeralFont.name = "BarlowSemiCondensed-SemiBold (runtime)";
-        else Debug.LogWarning("[数字] 运行时创建 TMP 字体资产失败，数字改用默认字库。");
-        return numeralFont;
-    }
 
-    /// <summary>
-    /// 方块颜色是唯一的信号：我方按牌型（攻击青绿 / 格挡蓝 / 卸力金），
-    /// 敌方按危险度（越疼的红越亮，重甲用琥珀）。不带字也不影响读懂。
-    /// </summary>
     private static Color BlockColor(Act a, ActOwner owner)
     {
         if (owner == ActOwner.Player)
         {
             if (a.Kind == CardKind.Stagger) return new Color(0.86f, 0.72f, 0.34f, 0.97f);
-            if (a.Kind == CardKind.Guard) return new Color(0.40f, 0.60f, 0.88f, 0.97f);
+            if (a.Kind == CardKind.Guard) return new Color(0.49f, 0.77f, 1f, 1f);
             return new Color(0.34f, 0.84f, 0.74f, 0.97f);
         }
-        if (a.Armor) return new Color(0.94f, 0.72f, 0.30f, 0.97f);
+        if (a.Threat==Threat.Bell && a.Strikes<2) return new Color32(184,71,26,255);
+        if (a.Threat==Threat.Frost && a.Strikes==0) return new Color32(27,95,148,255);
+        if (a.Threat==Threat.Echo) return new Color32(117,59,131,255);
+        if (a.Armor) return new Color32(167,89,29,255);
         float k = Mathf.Clamp01(a.Damage / 26f);
         return Color.Lerp(new Color(0.62f, 0.20f, 0.26f, 0.95f), new Color(0.96f, 0.34f, 0.40f, 0.98f), k);
     }
@@ -1773,6 +1699,48 @@ public class CombatView : MonoBehaviour
 
     /// <summary>给玩家换一张立绘差分（attack / guard / skill / hurt）。
     /// 差分是画好的图，换图就是全部动作；没有这张图就返回 false，画面保持待机。</summary>
+    public void ShowDrawPulse()
+    {
+        FlashPlayer(new Color(.98f, .85f, .53f));
+    }
+
+    public void ShowTimeCast(CardDef card)
+    {
+        string key = CardLibrary.BaseId(card.Id);
+        bool forward = key == CardLibrary.Overclock || key == CardLibrary.Advance;
+        Color tint = forward ? FieldGold : key == CardLibrary.Freeze
+            ? new Color32(140,224,255,255) : new Color32(214,176,255,255);
+        var dial = new GameObject("TimeCast",typeof(RectTransform),typeof(CanvasGroup));
+        var face = (RectTransform)dial.transform;
+        face.SetParent(root,false);
+        face.anchoredPosition = DialPosition(card);
+        var group = dial.GetComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        AddSoft(face,"Glow",Vector2.zero,Vector2.one*400,new Color(tint.r,tint.g,tint.b,.32f));
+        Vector2 c = Vector2.one * .5f;
+        for (int i=0; i<60; i++)
+        {
+            float angle = i * 6f;
+            bool major = i % 5 == 0;
+            var mark = UiSkin.CreatePanel(face,"Minute",major ? tint : new Color(tint.r,tint.g,tint.b,.62f));
+            UiSkin.SetRect(mark.gameObject,c,c,Quaternion.Euler(0,0,angle)*Vector3.up*(major ? 137 : 143),
+                new Vector2(major ? 4 : 2,major ? 23 : 8));
+            mark.rectTransform.localRotation = Quaternion.Euler(0,0,angle);
+        }
+        var hand = UiSkin.CreatePanel(face,"Hand",tint);
+        UiSkin.SetRect(hand.gameObject,c,new Vector2(.5f,.14f),Vector2.zero,new Vector2(4,144));
+        var hub = UiSkin.CreatePanel(face,"Pin",tint);
+        UiSkin.SetRect(hub.gameObject,c,c,Vector2.zero,Vector2.one*16);
+        UiSkin.Circle(hub,tint);
+        face.localScale = Vector3.one * .75f;
+        var seq = DOTween.Sequence().SetTarget(this);
+        seq.Append(face.DOScale(1.03f,.25f).SetEase(Ease.OutCubic));
+        seq.Join(hand.rectTransform.DOLocalRotate(new Vector3(0,0,forward ? -255 : 255),.52f,RotateMode.FastBeyond360)
+            .SetEase(Ease.OutCubic));
+        seq.Insert(.25f,group.DOFade(0,.35f));
+        seq.OnComplete(()=>{ if (dial != null) Destroy(dial); });
+    }
+
     public bool PlayPlayerVariant(string variant, float hold)
     {
         if (playerActor == null) return false;
@@ -1780,86 +1748,21 @@ public class CombatView : MonoBehaviour
         if (a == null) return false;
         // 2026-12-11 晚：差分改由 Flux Kontext 生成（同一角色、同画风的三帧），
         // 起手/突刺/收势是画出来的像素，不再对单张立绘做程序化形变。
-        // 2026-12-11 夜（用户：三帧看着像三张图跳变）：三张姿势之间再补一道斩击弧光，
-        // 让"挥过去"这条轨迹由特效交代，眼睛就不会去数姿势差多少。
-        if (variant == "attack" || variant == "skill")
-        {
-            bool ok = a.PlayAttack(hold);
-            if (ok) PlayPlayerSlash(hold * 0.20f);
-            return ok;
-        }
-        return a.PlayVariant(variant, hold);
-    }
-
-    /// <summary>斩击弧光：玩家出手瞬间从身前扫向敌人，0.2 秒淡出。运行时画，不占美术资源。</summary>
-    public void PlayPlayerSlash(float delay)
-    {
-        if (root == null || playerActor == null || enemyActor == null) return;
-        GameObject go = new GameObject("PlayerSlash", typeof(RectTransform), typeof(Image));
-        RectTransform srt = go.GetComponent<RectTransform>();
-        srt.SetParent(root, false);
-        srt.sizeDelta = new Vector2(600f, 600f);
-        srt.position = Vector3.Lerp(playerActor.transform.position, enemyActor.transform.position, 0.62f);
-        srt.localRotation = Quaternion.Euler(0f, 0f, -14f);
-        srt.localScale = Vector3.one * 0.74f;
-        Image si = go.GetComponent<Image>();
-        si.sprite = SlashSprite();
-        si.raycastTarget = false;
-        Color c0 = new Color(0.80f, 1f, 0.96f, 0f);
-        Color c1 = new Color(0.80f, 1f, 0.96f, 0.92f);
-        si.color = c0;
-        Sequence sq = DOTween.Sequence().SetUpdate(true).SetTarget(this);
-        sq.AppendInterval(Mathf.Max(0f, delay));
-        sq.AppendCallback(() => { si.color = c1; });
-        sq.Append(srt.DOScale(1.24f, 0.20f).SetEase(Ease.OutQuad));
-        sq.Join(DOTween.To(() => si.color, c => si.color = c, c0, 0.20f).SetEase(Ease.OutQuad));
-        sq.Join(srt.DORotate(new Vector3(0f, 0f, 6f), 0.20f).SetEase(Ease.OutQuad));
-        sq.OnComplete(() => { if (go != null) Destroy(go); });
-    }
-
-    private static Sprite slashSprite;
-    private static Sprite SlashSprite()
-    {
-        if (slashSprite != null) return slashSprite;
-        const int n = 256;
-        Texture2D tex = new Texture2D(n, n, TextureFormat.RGBA32, false);
-        tex.wrapMode = TextureWrapMode.Clamp;
-        tex.filterMode = FilterMode.Bilinear;
-        Color[] px = new Color[n * n];
-        for (int y = 0; y < n; y++)
-        {
-            for (int x = 0; x < n; x++)
-            {
-                float nx = (x + 0.5f) / n * 2f - 1f;
-                float ny = (y + 0.5f) / n * 2f - 1f;
-                float rad = Mathf.Sqrt(nx * nx + ny * ny);
-                // 环带：半径 0.78 附近一条细弧
-                float band = Mathf.Exp(-Mathf.Pow((rad - 0.78f) / 0.10f, 2f));
-                // 角度窗口：只留右上到左下的一段，两端收细
-                float ang = Mathf.Atan2(ny, nx);
-                float k = Mathf.Clamp((ang - 0.10f) / 1.55f, -1f, 1f);
-                float wnd = Mathf.Cos(k * Mathf.PI * 0.5f);
-                wnd = Mathf.Pow(Mathf.Max(0f, wnd), 2.4f);
-                // 内缘再亮一点，像刀锋
-                float edge = Mathf.Exp(-Mathf.Pow((rad - 0.72f) / 0.05f, 2f)) * wnd * 0.45f;
-                float al = Mathf.Clamp01(band * wnd + edge);
-                px[y * n + x] = new Color(1f, 1f, 1f, al);
-            }
-        }
-        tex.SetPixels(px);
-        tex.Apply();
-        slashSprite = Sprite.Create(tex, new Rect(0f, 0f, n, n), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
-        return slashSprite;
+        return variant == "attack" ? a.PlayAttack(hold) : a.PlayVariant(variant, hold);
     }
 
     /// <summary>敌人出手：整张图朝玩家冲一下再弹回。它命中的那一刻由 BattleSystem 调。</summary>
-    public void PlayEnemyAttack()
+    public void PlayEnemyAttack(string moveName)
     {
         if (enemyActor == null) return;
-        ActorAnimator a = enemyActor.GetComponent<ActorAnimator>();
+        var actor = moveName == "后排弹跳" && secondBody != null ? secondBody : enemyActor;
+        ActorAnimator a = actor.GetComponent<ActorAnimator>();
         if (a == null) return;
-        a.Lunge(96f, 0.46f);
-        a.Lean(-6f, 0.40f);
+        if (!LivingLayer.Enabled) return;
+        bool heavy = species==EnemyLibrary.Giant || species==EnemyLibrary.Tank;
+        bool ranged = species==EnemyLibrary.Lord || species==EnemyLibrary.Moth;
+        a.Lunge(heavy?45f:ranged?18f:96f, heavy?.46f:.34f);
+        a.Lean(heavy?-3f:ranged?-2f:-6f, .40f);
     }
 
     /// <summary>
@@ -1991,7 +1894,7 @@ public class CombatView : MonoBehaviour
     ///   3) 动画从"匀速上飘"改成 弹入(0.62→1.22→1.0) + 两段上飘 + 后段淡出。
     /// </summary>
     public void ShowFloat(Vector3 world, string main, Color color, int size,
-        string sub, Color subColor, bool burst)
+        string sub, Color subColor, bool burst, bool quick = false)
     {
         if (root == null) return;
         Vector2 local;
@@ -2004,11 +1907,11 @@ public class CombatView : MonoBehaviour
         {
             RectTransform other = floatStack[i];
             if (other == null) { floatStack.RemoveAt(i); floatStackTime.RemoveAt(i); continue; }
-            if (now - floatStackTime[i] > 0.5f) continue;
-            if (Mathf.Abs(other.anchoredPosition.x - local.x) < 190f) stack++;
+            if (now - floatStackTime[i] > 0.5f || other.GetComponent<CanvasGroup>().alpha < .1f) continue;
+            if (Mathf.Abs(other.anchoredPosition.x - local.x) < 170f) stack++;
         }
 
-        Vector2 baseLocal = local + new Vector2(UnityEngine.Random.Range(-10f, 10f), stack * 52f);
+        Vector2 baseLocal = local + new Vector2((local.x<0 ? 1 : -1)*94f, 50f+stack*52f);
 
         // 爆闪：柔光点压在字底下，只活 0.3 秒，负责"这一下打到了"的冲击感。
         if (burst)
@@ -2041,29 +1944,68 @@ public class CombatView : MonoBehaviour
         // 字号放大之后高度要给够，不然两行会被裁。
         TextMeshProUGUI text = MakeText("Float", root, content, size, color, TextAlignmentOptions.Center,
             baseLocal, new Vector2(480f, size * 3.2f));
-        text.fontStyle = FontStyles.Bold;   // 默认字重在大背景上偏细，数字要能一眼读到
-        RectTransform rt = text.rectTransform;
-        rt.SetAsLastSibling();
+        text.fontStyle = FontStyles.Bold;
+        float width = text.GetPreferredValues(content).x;
+        var plate = new GameObject("ContactText",typeof(RectTransform),typeof(CanvasGroup));
+        var rt = (RectTransform)plate.transform;
+        rt.SetParent(root,false);
+        rt.anchoredPosition = baseLocal;
+        var group = plate.GetComponent<CanvasGroup>();
+        group.blocksRaycasts = false;
+        float height = size*(string.IsNullOrEmpty(sub) ? 1.15f : 1.94f);
+        CombatMotion.Draw(rt,CombatMotion.Cue.Ink,Vector2.zero,new Vector2(width*.53f,height),color,1);
+        text.rectTransform.SetParent(rt,false);
+        text.rectTransform.anchoredPosition = Vector2.zero;
         floatStack.Add(rt);
         floatStackTime.Add(now);
 
-        // 弹入 + 轻微歪一下再回正（纯放大像 UI 拉伸，带一点角度才像"被砸出来"）
-        rt.localRotation = Quaternion.Euler(0f, 0f, UnityEngine.Random.Range(-4f, 4f));
-        rt.localScale = Vector3.one * 0.62f;
-        rt.DORotate(Vector3.zero, 0.18f).SetEase(Ease.OutQuad);
-        rt.DOScale(1.22f, 0.085f).SetEase(Ease.OutQuad)
-          .OnComplete(() => rt.DOScale(1f, 0.10f).SetEase(Ease.OutQuad));
+        rt.localRotation = Quaternion.Euler(0,0,local.x<0 ? 4f : -4f);
+        rt.localScale = Vector3.one*.64f;
+        var seq = DOTween.Sequence().SetTarget(this);
+        seq.Append(rt.DOAnchorPosY(baseLocal.y+32f,.16f).SetEase(Ease.OutQuad));
+        seq.Append(rt.DOAnchorPosY(baseLocal.y+92f,.72f).SetEase(Ease.OutQuad));
+        seq.Insert(0,rt.DORotate(Vector3.zero,.18f).SetEase(Ease.OutQuad));
+        seq.Insert(0,rt.DOScale(burst ? 1.19f : 1.09f,.075f).SetEase(Ease.OutQuad));
+        seq.Insert(.075f,rt.DOScale(1f,.12f).SetEase(Ease.OutQuad));
+        seq.Insert(quick ? .31f : .57f,group.DOFade(0f,quick ? .17f : .31f).SetEase(Ease.InQuad));
+        seq.OnComplete(() => { if (plate != null) Destroy(plate); });
+    }
 
-        // 上飘：先弹 34px（跟着爆闪），再慢慢漂 82px
-        Vector2 start = baseLocal;
-        rt.DOAnchorPos(start + new Vector2(0f, 34f), 0.16f).SetEase(Ease.OutQuad)
-          .OnComplete(() => rt.DOAnchorPos(start + new Vector2(0f, 116f), 0.77f).SetEase(Ease.OutQuad));
+    public System.Collections.IEnumerator CloseBattle(CombatSim sim)
+    {
+        var parent=canvas.transform;
+        var drift=ClearDissolve.Begin(enemyActor);
+        var veil=UiSkin.CreatePanel(parent,"VictoryShade",new Color(.01f,.044f,.054f,0));
+        veil.raycastTarget=true;
+        var page=SalvageLayout.Surface(veil.transform,"Victory");
+        var band=SalvageLayout.Box(page,"Clearance",0,58,944,221);
+        var group=band.gameObject.AddComponent<CanvasGroup>();
+        group.alpha=0;
+        Afterglow.Behind(band,1480,394);
+        SalvageLayout.Heading(band,sim.FinalWatch?"交班完成":sim.Config.Elite?"收容解除":"清场完成",
+            sim.FinalWatch?"「门开了。带它们去看天亮吧。」":sim.Enemy.Name+"    /    "+sim.Tick+" 格",-1);
+        if(sim.FinalWatch)BattleAudio.Instance?.Knock(.79f,.54f);
+        SalvageLayout.Label(band,"Highlights","出牌 "+sim.StatCardsPlayed+" 张      ·      挡下 "+sim.StatDamageBlocked+
+            " 伤害      ·      卸力 "+sim.StatInterrupts+" 次",0,-68,790,42,24,SalvageLayout.Green);
 
-        // 前 0.64 秒亮着，之后 0.32 秒淡出
-        text.DOFade(0f, 0.32f).SetDelay(0.64f).SetEase(Ease.InQuad).OnComplete(() =>
+        float duration=sim.FinalWatch?2.45f:LivingLayer.Enabled?1.13f:.77f;
+        for(float t=0;t<duration;t+=Time.deltaTime)
         {
-            if (rt != null) Destroy(rt.gameObject);
-        });
+            float u=t/duration;
+            if(drift)drift.Advance(u/.74f);
+            float show=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.21f,.45f,u));
+            group.alpha=show;
+            if(LivingLayer.Enabled)band.anchoredPosition=new Vector2(0,24+34*show);
+            veil.color=new Color(.01f,.044f,.054f,.49f*show);
+            yield return null;
+        }
+        var fade=UiSkin.CreatePanel(parent,"ClearFade",new Color(.016f,.067f,.082f,0));
+        for(float t=0;t<.16f;t+=Time.deltaTime)
+        {
+            fade.color=new Color(.016f,.067f,.082f,t/.16f);
+            yield return null;
+        }
+        fade.color=new Color(.016f,.067f,.082f,1);
     }
 
     public Vector3 PlayerWorld { get { return playerActor != null ? playerActor.transform.position : new Vector3(Screen.width * 0.3f, Screen.height * 0.55f, 0f); } }
@@ -2094,12 +2036,12 @@ public class CombatCardHover : MonoBehaviour, UnityEngine.EventSystems.IPointerE
 
     public void OnPointerEnter(UnityEngine.EventSystems.PointerEventData e)
     {
+        onFocus?.Invoke(true);
         if (button != null && !button.interactable) return;
         if (rt == null) rt = transform as RectTransform;
         if (rt == null) return;
         if (tween != null) tween.Kill();
-        onFocus?.Invoke(true);
-        tween = rt.DOScale(1.125f, 0.12f).SetEase(Ease.OutQuad).SetUpdate(true);
+        tween = rt.DOScale(1.048f, 0.12f).SetEase(Ease.OutQuad).SetUpdate(true);
     }
 
     public void OnPointerExit(UnityEngine.EventSystems.PointerEventData e)

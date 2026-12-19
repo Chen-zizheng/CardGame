@@ -77,16 +77,26 @@ public static class PauseMenuLayout
         {
             Name = "Title", Kind = UiKind.Text, Text = "设置", ColorKey = "ink",
             AnchorX = 0.5f, AnchorY = 1f,
-            PosX = 0f, PosY = -140f, Width = 600f, Height = 80f, FontSize = 44f
+            PosX = 0f, PosY = -62f, Width = 600f, Height = 66f, FontSize = 38f
         });
 
-        AddSlider(s, "Sfx", "音效", 110f, 68f, sfx);
-        AddSlider(s, "Bgm", "音乐", 10f, -32f, bgm);
+        AddSlider(s, "Sfx", "音效", 187f, 153f, sfx);
+        AddSlider(s, "Bgm", "音乐", 107f, 73f, bgm);
 
         s.Add(new UiEl
         {
+            Name = "Motion", Kind = UiKind.Button, Text = "环境动态", ColorKey = "ghost", Ghost = true,
+            PosX = -143f, PosY = 3f, Width = 270f, Height = 54f, FontSize = 21f
+        });
+        s.Add(new UiEl
+        {
+            Name = "Ticks", Kind = UiKind.Button, Text = "走表声", ColorKey = "ghost", Ghost = true,
+            PosX = 143f, PosY = 3f, Width = 270f, Height = 54f, FontSize = 21f
+        });
+        s.Add(new UiEl
+        {
             Name = "Back", Kind = UiKind.Button, Text = "返回", ColorKey = "paper",
-            PosX = 0f, PosY = -150f, Width = 340f, Height = 68f, FontSize = 24f
+            PosX = -145f, PosY = -222f, Width = 270f, Height = 54f, FontSize = 24f
         });
 
         return s;

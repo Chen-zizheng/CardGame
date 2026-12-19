@@ -1,23 +1,36 @@
-# 深渊培育所 · CardGame
+# 深渊培育所 · 交班
 
-一款用**团结引擎 1.8.5**（Unity 2022.3 内核）做的单机卡牌 Roguelike。
+**[下载 Windows 试玩版 v2.1.0](https://github.com/Chen-zizheng/CardGame/releases/download/v2.1.0/CardGame-Windows-x64-v2.1.0.zip)** · [发布说明](https://github.com/Chen-zizheng/CardGame/releases/tag/v2.1.0)
 
-核心是**时间轴**：一格是一秒，牌要占格，敌人的招式也占格，打的是时间。
+地下十层的值守员已经连续工作了 2114 天。他想请十分钟假，上天台看看雨。你能赶到那里替他交班吗？
 
-![战斗帧](Docs/screens/battle.jpg)
+这是一款单机时间轴卡牌 Roguelike。选清道夫或解剖师，穿过十层培育所。手里的牌同时消耗灵能和时间，出手的时机决定你能否活下来。
 
----
+## 第一个夜班
 
-## 下载试玩
+完整解压 Windows x64 压缩包，保留数据目录，运行 CardGame.exe。旧存档建议先备份。建议选完战后奖励回地图再退出。
 
-**[⬇ CardGame-Windows-x64-v1.2.zip（74 MB）](https://github.com/Chen-zizheng/CardGame/releases/download/v1.2.0/CardGame-Windows-x64-v1.2.zip)**
+| 操作 | 用法 |
+|---|---|
+| 空格、右方向键 | 停表或继续、前进一格 |
+| 鼠标悬停、数字键 1～5 | 预览效果、按从左到右的位置出牌 |
+| 格挡与卸力 | 覆盖敌人命中的那一格。霸体招式无法直接卸力 |
+| M、Esc | 股市、菜单或返回 |
 
-解压双击 `CardGame.exe`，不用装引擎。存档在 `%USERPROFILE%\AppData\LocalLow\DefaultCompany\CardGame`。
+手牌上限为五张。首战选牌会启用对应流派，战斗外可在牌库免费更换。遇到精英时先看环境规则，休息室可以回血或强化。
 
-> 这是 **v1.2 开发版**：教学关、市场原型、六态立绘与攻击手感都在里面，还没有做最终打磨与打包。
-> 更早的 v1.1 见 [releases](https://github.com/Chen-zizheng/CardGame/releases)。旧存档与当前结构不兼容，会被清掉重开。
+## 培育所经济生态
 
----
+卸力成功或累计挡下 8 点伤害能保全材料，率先打出至少 16 点的单次伤害则会造成破损。下一层开市时，订单、到货和回收共同影响行情。胶影响热饮，矿影响遗物与整备，蛾粉影响卡价。购物时也可以卖出持仓补足差额。
+
+地图上的交班簿会提示隐藏路线。医务室和维修队各自需要一份物资，交付前请核对用途。也可以完全不交易，直接走到值守室。
+
+## 工程
+
+使用团结引擎 1.8.5（Unity 2022.3 内核）。克隆工程时请启用 Git LFS，确保字体资源已下载。主要逻辑在 Assets/Scripts，战斗模拟在 Combat，关卡、存档和市场在 Systems。
+
+<details>
+<summary>早期开发记录与旧版规则（v1.2，留作历史参考）</summary>
 
 ## 时间轴战斗
 
@@ -226,6 +239,8 @@
 - 时间轴战斗、两职业、7 层地图、13 张卡
 
 ---
+
+</details>
 
 ## 致谢
 

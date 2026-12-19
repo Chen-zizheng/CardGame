@@ -5,14 +5,35 @@ using CardCombat;
 
 /// <summary>市场里的一条行情（一个标的）。</summary>
 [Serializable]
+public struct MarketBar
+{
+    public int floor, open, high, low, close;
+    public MarketBar(int f,int p){floor=f;open=high=low=close=p;}
+    public void Tick(int value){close=value; high=Mathf.Max(high,value); low=Mathf.Min(low,value);}
+}
+
+[Serializable]
 public class MarketAsset
 {
+    public List<MarketBar> bars = new List<MarketBar>();
     public string id;            // "glue" / "ore" / "moth"，也是存档里的键
     public string name;          // 胶市 / 矿脉 / 蛾粉（面板上显示的名字）
     public string speciesId;     // 对应怪种：slime / giant / moth
     public int price;            // 当前价
-    public int layerStartPrice;  // 本层开市价：砸盘是从这个价按比例往下算的，所以"每层最多 -40%"是可数的
-    public int kills;            // 本层已经杀了多少只对应怪
+    public int layerStartPrice;  // 旧存档的柱状数据恢复基准
+    public int pending, margin;
+    public string last;
+    public int kills;            // 兼容旧版存档
+    // 旧存档的卖空所得已经记入钱包，缺省冻结额为 0，不重复计入。
+    // 0 表示旧档成本未知，完整平仓后从下一笔重新计。
+    public int longCost;
+    public int Basis => units<0 ? frozen-margin : longCost;
+    public int Floating => units<0 ? frozen-margin+units*price : units*price-longCost;
+    public void ReduceLong(int sold)
+    {
+        if(sold>0 && units>0)longCost-=Mathf.RoundToInt((float)longCost*sold/units);
+    }
+    public int frozen;
     public int units;            // 持仓手数，负数 = 做空
 }
 
@@ -21,7 +42,7 @@ public class MarketAsset
 public class MarketAnnounce
 {
     public string assetId;   // 空 = 这层没消息
-    public int deltaPct;     // 下一层开市时叠加的百分比（-25 = 跌 25%）
+    public int deltaPct;     // 下一层开市时的订单影响
     public string text;      // 面板上原样显示的一句话
 }
 
@@ -30,33 +51,18 @@ public class MarketAnnounce
 public class MarketSave
 {
     public int layer;        // 已经开市到第几层（0 = 还没开）
+    public string settlement;
+    public int clinic, deliveredAt, heldDays;
     public int seed;         // 地图种子：公告按它摇，读档不会换一条公告
     public List<MarketAsset> assets = new List<MarketAsset>();
     public MarketAnnounce announce = new MarketAnnounce();
 }
 
 /// <summary>
-/// 市场系统 v0.1（只有数据层，界面是 MarketPanel 那个原型面板）。
-///
-/// 规则就四句（详见 Docs\市场系统设计-v0.1.md）：
-///   1. 三个标的各有价格，你打什么怪，什么就跌价。
-///   2. 每过一层结算一次：先按公告走一波，再吃 5% 的需求，然后空头强制平仓。
-///   3. 随时可以买、可以卖，也可以卖空（上限 3 手，每层开市必须买回）。
-///   4. 盈亏进同一个补给点钱包（GameManager.currentGold），不另开第二套货币。
-///
-/// 设计红线：价格必须能被玩家算出来。所有价格变动只有三个来源
-/// （击杀 -8%/只、每层需求 +5%、公告），没有随机涨跌。
+/// 本层战斗影响下一层的供给。持仓与空单按同一次开市价结算。
 /// </summary>
 public static class MarketSystem
 {
-    // ---------------- 规则常量 ----------------
-
-    // 一层只打一场，所以"每杀一只 -8%、单层最多 -40%"那个数永远吃不到：
-    // 一张图一层只有一个节点，一次只有一场战斗。改成 -20%/只、最多算 3 只（-60%），
-    // 这样砸盘看得见，需求 +5% 也拉不回来，"打什么怪"才有分量。
-    public const int KillDropPct = 20;    // 每杀一只对应怪：跌 20%
-    public const int KillCap = 3;         // 单层最多算 3 只 → 跌 60%
-    public const int DemandPct = 5;       // 每层需求：涨 5%
     public const int MaxLongUnits = 6;    // 最多持多 6 手
     public const int MaxShortUnits = 3;   // 最多卖空 3 手（v0.1 没有杠杆，先卡死额度）
 
@@ -65,6 +71,7 @@ public static class MarketSystem
     private static MarketSave state = new MarketSave();
     private static bool ready;
 
+    public static string Settlement => state.settlement;
     public static bool Ready { get { return ready; } }
     public static int Layer { get { return state != null ? state.layer : 0; } }
     public static List<MarketAsset> Assets { get { return state != null ? state.assets : null; } }
@@ -108,6 +115,10 @@ public static class MarketSystem
         MarketSave copy = new MarketSave();
         copy.layer = state.layer;
         copy.seed = state.seed;
+        copy.settlement=state.settlement;
+        copy.clinic=state.clinic;
+        copy.deliveredAt=state.deliveredAt;
+        copy.heldDays=state.heldDays;
         copy.announce = new MarketAnnounce();
         if (state.announce != null)
         {
@@ -123,7 +134,10 @@ public static class MarketSystem
                 MarketAsset c = new MarketAsset();
                 c.id = a.id; c.name = a.name; c.speciesId = a.speciesId;
                 c.price = a.price; c.layerStartPrice = a.layerStartPrice;
-                c.kills = a.kills; c.units = a.units;
+                c.kills = a.kills; c.units = a.units; c.frozen = a.frozen;
+                c.longCost=a.longCost;
+                c.pending=a.pending;c.last=a.last;c.margin=a.margin;
+                c.bars = a.bars == null ? new List<MarketBar>() : new List<MarketBar>(a.bars);
                 copy.assets.Add(c);
             }
         }
@@ -138,6 +152,40 @@ public static class MarketSystem
             ready = false;
             return false;
         }
+        var ids = new HashSet<string>();
+        foreach (var a in saved.assets)
+        {
+            if (a == null || !ids.Add(a.id) || string.IsNullOrEmpty(a.speciesId) || a.price < 1 || a.frozen < 0 ||
+                (a.id != "glue" && a.id != "ore" && a.id != "moth") ||
+                a.units < -MaxShortUnits || a.units > MaxLongUnits ||
+                (a.units >= 0 && a.frozen != 0)) return false;
+        }
+        foreach(var a in saved.assets)
+        {
+            // 旧存档只知道本层开市价和当前价，不补造之前的行情。
+            if(a.margin<0 || a.margin>a.frozen)return false;
+            if(a.pending!=-10 && a.pending!=8 && a.pending!=-2)a.pending=0;
+            if(a.bars==null)a.bars=new List<MarketBar>();
+            int previous=0;
+            bool valid=a.bars.Count>0;
+            foreach(var bar in a.bars)
+            {
+                if(bar.floor<=previous || bar.floor>saved.layer || bar.low<1 ||
+                   bar.low>Mathf.Min(bar.open,bar.close) || bar.high<Mathf.Max(bar.open,bar.close))valid=false;
+                previous=bar.floor;
+            }
+            if(!valid || previous!=saved.layer || a.bars[a.bars.Count-1].close!=a.price)
+            {
+                a.bars.Clear();
+                if(saved.layer>0){
+                    var bar=new MarketBar(saved.layer,a.layerStartPrice>0?a.layerStartPrice:a.price);
+                    bar.Tick(a.price);
+                    a.bars.Add(bar);
+                }
+            }
+        }
+        if(saved.clinic<0 || saved.clinic>4)saved.clinic=0;
+        saved.heldDays=Math.Max(0,Math.Min(4,saved.heldDays));
         state = saved;
         if (state.announce == null) state.announce = new MarketAnnounce();
         ready = true;
@@ -159,6 +207,7 @@ public static class MarketSystem
         while (state.layer < layerIndex)
         {
             if (state.layer > 0) AdvanceOneLayer();
+            else foreach(var asset in state.assets) asset.bars.Add(new MarketBar(1,asset.price));
             state.layer++;
             state.announce = RollAnnounce(state.layer + 1);
         }
@@ -166,71 +215,193 @@ public static class MarketSystem
     }
 
     /// <summary>结算一层：公告 → 需求 +5% → 空头强制平仓 → 记录本层开市价。</summary>
-    private static void AdvanceOneLayer()
+    // Until the lift moves, inventory changes are pending. The quote in a
+    // battle, on the reward screen and at the counter is the same quote.
+    public static int Standard(string id)=>id=="ore"?120:id=="glue"?80:100;
+    public static int Offset(string id)
     {
-        GameManager gm = GameManager.Instance;
-        for (int i = 0; i < state.assets.Count; i++)
+        var a=Find(id);
+        if(a==null)return 0;
+        int divisor=id=="ore"?4:id=="moth"?3:2;
+        return Math.Max(-15,Math.Min(15,(a.price-Standard(id))/divisor));
+    }
+    public static string Signed(int value)=>value>0?"+"+value:value.ToString();
+    public static MarketAsset ForEnemy(string id)
+    {
+        switch(id)
         {
-            MarketAsset a = state.assets[i];
-
-            int p = a.price;
-            if (state.announce != null && state.announce.assetId == a.id && state.announce.deltaPct != 0)
-                p = Mathf.RoundToInt(p * (1f + state.announce.deltaPct / 100f));
-            p = Mathf.RoundToInt(p * (1f + DemandPct / 100f));
-            a.price = Mathf.Max(1, p);
-
-            // 空头到期：借来的货必须在开市时按新价买回。钱不够就是爆仓，钱包归零。
-            if (a.units < 0 && gm != null)
-            {
-                int debt = -a.units * a.price;
-                if (gm.currentGold >= debt)
-                {
-                    gm.currentGold -= debt;
-                }
-                else
-                {
-                    Debug.LogWarning("[市场] " + a.name + " 空头爆仓：要还 " + debt + "，只有 " + gm.currentGold);
-                    gm.currentGold = 0;
-                }
-                a.units = 0;
-            }
-
-            a.layerStartPrice = a.price;
-            a.kills = 0;
+            case "slime":case "eel":return Find("glue");
+            case "giant":case "tank":return Find("ore");
+            case "moth":return Find("moth");
+            default:return null;
         }
     }
+    public static string Source(string id)=>id=="glue"?"史莱姆、游丝":id=="ore"?"羊巨人、锈壳":"鳞蛾";
+    public static int Margin(MarketAsset a)=>(a.price+3)/4;
 
-    // ---------------- 击杀砸盘 ----------------
-
-    /// <summary>打赢一场：这一格站的是谁，谁就跌。speciesId 来自 MapNode.speciesId。</summary>
-    public static void OnBattleWon(string speciesId)
+    public static string BattleReport
     {
-        if (!ready || string.IsNullOrEmpty(speciesId)) return;
-        MarketAsset a = FindBySpecies(speciesId);
-        if (a == null) return;
-
-        a.kills++;
-        int k = Mathf.Min(a.kills, KillCap);
-        a.price = Mathf.Max(1, Mathf.RoundToInt(a.layerStartPrice * (1f - KillDropPct * k / 100f)));
-        Debug.Log("[市场] 击杀 " + speciesId + " → " + a.name + " 跌到 " + a.price
-                  + "（本层第 " + a.kills + " 只，封顶算 " + KillCap + " 只）");
+        get
+        {
+            if(ready)foreach(var a in state.assets)if(a.pending!=0)
+                return a.name+"  ·  "+Supply(a)+"    /    下层开市结算";
+            return "";
+        }
+    }
+    public static string Supply(MarketAsset a)=>a.pending==-10?"完整回收，供给增加":
+        a.pending>0?"材料破损，供给减少":"常规回收";
+    public static void OnBattleWon(string speciesId,int grade)
+    {
+        var a=ForEnemy(speciesId);
+        if(a==null || a.pending!=0)return;
+        a.pending=grade>0?-10:grade<0?8:-2;
     }
 
-    // ---------------- 交易 ----------------
+    // One deterministic arrival per item per opening. Preview code never
+    // samples the full amount. Reopening menus or loading a save cannot reroll.
+    static int Arrival(string id,int layer)
+    {
+        int salt=id=="glue"?73039:id=="ore"?50207:16901;
+        var rng=new SeededRandom(unchecked(state.seed*904861 ^ layer*15485863 ^ salt));
+        rng.Next(100);
+        return rng.Next(31)-15;
+    }
+    static int News(MarketAsset a)
+    {
+        if(state.announce==null || state.announce.assetId!=a.id)return 0;
+        return Math.Max(-7,Math.Min(7,state.announce.deltaPct));
+    }
+    static int Pull(MarketAsset a)=>Math.Max(-6,Math.Min(6,(Standard(a.id)-a.price)/4));
+    static int Pump(MarketAsset a)=>Spillway.Run?.DemandDue(a.id,state.layer)==true?10:0;
+    static int ClinicPressure(MarketAsset a)=>a.id!="glue"?0:
+        state.clinic==2 && state.deliveredAt==Layer?-6:
+        Layer>=4 && Layer<=7 && a.units>=2 && state.clinic!=2?5:0;
+    static int Bias(MarketAsset a)=>Math.Max(-11,Math.Min(11,
+        News(a)+Pull(a)+Pump(a)+ClinicPressure(a)+a.pending));
+    static string Factor(MarketAsset a)
+    {
+        var parts=new List<string>();
+        if(a.pending!=0)parts.Add(a.pending==-10?"完整回收":a.pending>0?"材料破损":"常规回收");
+        if(Pump(a)!=0)parts.Add("泵房采购");
+        if(ClinicPressure(a)!=0)parts.Add(ClinicPressure(a)<0?"医务室收货":"囤胶缺货");
+        if(News(a)!=0)parts.Add(News(a)>0?"急购":"到货");
+        if(parts.Count==0 && Math.Abs(Pull(a))>=3)parts.Add(Pull(a)>0?"低价补库":"高价减购");
+        return parts.Count==0?"库存平稳":string.Join("、",parts);
+    }
+    public static string Outlook(MarketAsset a)
+    {
+        if(Layer>=10)return "进入最终战后不再开市";
+        int b=Bias(a);
+        return Factor(a)+"    ·    "+(b<=-3?"偏跌":b>=3?"偏涨":"方向未明")+"，到货量未定";
+    }
+    public static string Intel(MarketAsset a,bool doctor)
+    {
+        string prefix=doctor?"解剖记录":"清运记录";
+        if(Layer>=10)return "本班最后一次开市";
+        bool known=doctor?a.id!="ore":a.id=="ore";
+        if(!known)return prefix+"    /    暂无该品种的入库记录";
+        int n=Arrival(a.id,Layer+1);
+        return prefix+"    /    "+(n<-6?"运抵的货比往常多":n>6?"运抵的货比往常少":"到货量接近平日");
+    }
+    public static string Bulletin(int ahead)
+    {
+        var clue=ahead==1 && state.announce!=null?state.announce:RollAnnounce(Layer+ahead);
+        return "B"+(Layer+ahead).ToString("00")+"    "+(string.IsNullOrEmpty(clue.text)?"暂无大宗订单":clue.text);
+    }
+
+    // 0 unsigned, 1 fixed price, 2 delivered, 3 missed, 4 withheld.
+    public static int Clinic=>state.clinic;
+    public const int SigningCost=8, ContractPrice=92, EmergencyPrice=55;
+    public static int Bid=>state.clinic==1?ContractPrice:EmergencyPrice;
+    public static string PriceTag(MarketAsset a)
+    {
+        string product=a.id=="glue"?"热饮":a.id=="moth"?"卡牌":"遗物和整备";
+        int shift=Offset(a.id);
+        return product+(shift==0?"原价":shift>0?"贵 "+shift+" 点":"便宜 "+(-shift)+" 点");
+    }
+    public static string Letter=>state.clinic==2?"医务室把裂开的育儿箱封好了。那只小手，终于能松开夹子了。":
+        state.clinic==4?"胶料压在仓里。护士拆下自己的雨靴，补上了最后一只育儿箱。":
+        state.clinic==3?"约好的胶没到。医务室熄了半排灯，把幼体挪到还完好的箱子里。":"";
+    public static string Postscript=>state.clinic==2?"医务室来信    /    今晚，十二只幼体都活下来了。":
+        state.clinic==3?"医务室来信    /    空下来的那排育儿箱，一直没再亮。":
+        state.clinic==4?"医务室来信    /    仓单上写着有货，病房里却只剩下雨靴。":"";
+
+    public static bool ClinicTrade()
+    {
+        var gm=GameManager.Instance;
+        var glue=Find("glue");
+        if(!ready || gm==null || glue==null || !Spillway.Window)return false;
+        int old=state.clinic, cash=gm.currentGold, basis=glue.longCost, units=glue.units;
+        if(old==0 && Layer>=2 && Layer<=5 && cash>=SigningCost)
+        {
+            gm.currentGold-=SigningCost;
+            state.clinic=1;
+        }
+        else if((old==0 || old==1) && (Layer==6 || Layer==7) && units>0)
+        {
+            gm.currentGold+=Bid;
+            glue.ReduceLong(1);glue.units--;
+            state.clinic=2;state.deliveredAt=Layer;
+        }
+        else return false;
+        if(SaveSystem.SaveTrade(cash))return true;
+        state.clinic=old;state.deliveredAt=0;
+        gm.currentGold=cash;glue.units=units;glue.longCost=basis;
+        return false;
+    }
+
+    private static void AdvanceOneLayer()
+    {
+        var gm=GameManager.Instance;
+        int balance=gm!=null?gm.currentGold:0;
+        state.settlement="";
+        if(Layer>=4 && Layer<=7 && state.clinic<2 && Find("glue").units>=2)state.heldDays++;
+        foreach(var a in state.assets)
+        {
+            int delivery=Arrival(a.id,state.layer+1);
+            int pct=Math.Max(-24,Math.Min(24,Bias(a)+delivery));
+            var bar=new MarketBar(state.layer+1,a.price);
+            a.last=Factor(a)+"  ·  "+(delivery<-6?"货车满载":delivery>6?"到货不足":"正常到货");
+            a.price=Mathf.Max(1,Mathf.RoundToInt(a.price*(100+pct)/100f));
+            bar.Tick(a.price);
+            a.bars.Add(bar);
+            a.layerStartPrice=a.price;
+            a.pending=0;
+            a.kills=0;
+            if(a.units>=0)continue;
+            int change=a.frozen+a.units*a.price;
+            state.settlement+=a.name+"平仓 "+Signed(change-a.margin)+" 点    ";
+            balance+=change;
+            a.units=a.frozen=a.margin=0;
+        }
+        if(gm==null)return;
+        if(Layer==7)
+        {
+            if(state.clinic==2)
+            {
+                if(gm.water!=null && !gm.water.HasKey)gm.water.keyFloor=8;
+                gm.currentPlayerHp=Math.Min(gm.playerMaxHp,gm.currentPlayerHp+6);
+            }
+            else if(state.heldDays>=2)state.clinic=4;
+            else if(state.clinic==1)state.clinic=3;
+        }
+        // Old saves may still contain uncollateralized shorts.
+        foreach(var a in state.assets)
+        {
+            while(balance<0 && a.units>0)
+            {
+                a.ReduceLong(1);a.units--;
+                balance+=a.price;
+            }
+        }
+        gm.currentGold=Mathf.Max(0,balance);
+    }
 
     public static MarketAsset Find(string id)
     {
         if (!ready || state.assets == null) return null;
         for (int i = 0; i < state.assets.Count; i++)
             if (state.assets[i].id == id) return state.assets[i];
-        return null;
-    }
-
-    private static MarketAsset FindBySpecies(string speciesId)
-    {
-        if (state.assets == null) return null;
-        for (int i = 0; i < state.assets.Count; i++)
-            if (state.assets[i].speciesId == speciesId) return state.assets[i];
         return null;
     }
 
@@ -247,12 +418,18 @@ public static class MarketSystem
         MarketAsset a = Find(id);
         GameManager gm = GameManager.Instance;
         if (a == null || gm == null) return false;
-        if (a.units + units > MaxLongUnits) return false;
+        if (units > MaxLongUnits - a.units) return false;
 
-        int cost = a.price * units;
+        int cover = Mathf.Min(units, Mathf.Max(0, -a.units));
+        int release = cover == 0 ? 0 : a.frozen * cover / -a.units;
+        int cost = a.price * units - release;
         if (gm.currentGold < cost) return false;
 
         gm.currentGold -= cost;
+        if(cover>0)a.margin-=a.margin*cover/(-a.units);
+        a.frozen -= release;
+        if(units>cover && (a.units<=0 || a.longCost>0))
+            a.longCost+=a.price*(units-cover);
         a.units += units;
         Debug.Log("[市场] 买入 " + a.name + " " + units + " 手 × " + a.price + " = -" + cost + "，持仓 " + a.units);
         return true;
@@ -267,8 +444,14 @@ public static class MarketSystem
         if (a == null || gm == null) return false;
         if (a.units - units < -MaxShortUnits) return false;
 
-        int income = a.price * units;
-        gm.currentGold += income;
+        int sold = Mathf.Min(units, Mathf.Max(0, a.units));
+        int income = a.price * sold;
+        int deposit=Margin(a)*(units-sold);
+        if(gm.currentGold+income<deposit)return false;
+        a.margin+=deposit;
+        a.frozen+=a.price*(units-sold)+deposit;
+        gm.currentGold+=income-deposit;
+        a.ReduceLong(sold);
         a.units -= units;
         Debug.Log("[市场] 卖出 " + a.name + " " + units + " 手 × " + a.price + " = +" + income + "，持仓 " + a.units);
         return true;
@@ -282,13 +465,14 @@ public static class MarketSystem
 
         if (a.units > 0) return TrySell(id, a.units);
 
-        int cost = -a.units * a.price;
-        GameManager gm = GameManager.Instance;
-        if (gm == null || gm.currentGold < cost) return false;
-        gm.currentGold -= cost;
-        Debug.Log("[市场] 平空 " + a.name + " " + (-a.units) + " 手 × " + a.price + " = -" + cost);
-        a.units = 0;
-        return true;
+        return TryBuy(id, -a.units);
+    }
+
+    public static int Frozen()
+    {
+        int value = 0;
+        if (ready) foreach (var a in state.assets) value += a.frozen;
+        return value;
     }
 
     // ---------------- 数值查询 ----------------
@@ -303,12 +487,12 @@ public static class MarketSystem
         return v;
     }
 
-    /// <summary>净资产 = 现金 + 持仓市值。这就是"你这局现在值多少"。</summary>
+    /// <summary>净资产 = 可用现金 + 冻结款 + 持仓市值。这就是"你这局现在值多少"。</summary>
     public static int TotalEquity()
     {
         GameManager gm = GameManager.Instance;
         int cash = gm != null ? gm.currentGold : 0;
-        return cash + PositionValue();
+        return cash + Frozen() + PositionValue();
     }
 
     /// <summary>一行字（日志/调试面板用）。</summary>
@@ -334,15 +518,15 @@ public static class MarketSystem
         public string text;
     }
 
-    // 公告是"嘴上的消息"，效果下一层就兑现 —— 玩家能提前算，不能赌。
+    // 公告代表订单方向，实际涨跌还受到回收、库存和到货量的影响。
     private static readonly MarketEvent[] Events =
     {
-        new MarketEvent { assetId = "glue", pct = -25, text = "冷库断电，冻胶急售。下层胶市 -25%" },
-        new MarketEvent { assetId = "glue", pct =  25, text = "医务室急购封口胶。下层胶市 +25%" },
-        new MarketEvent { assetId = "ore",  pct = -30, text = "旧轨拆完，废矿入库。下层矿脉 -30%" },
-        new MarketEvent { assetId = "ore",  pct =  30, text = "十层加订六道闸门。下层矿脉 +30%" },
-        new MarketEvent { assetId = "moth", pct = -20, text = "换季，滤网回收蛾粉。下层蛾粉 -20%" },
-        new MarketEvent { assetId = "moth", pct =  30, text = "夜班灯厂复工收粉。下层蛾粉 +30%" },
+        new MarketEvent { assetId="glue",pct=-6,text="冷库断电，密封胶急售" },
+        new MarketEvent { assetId="glue",pct=7,text="医务室加订封口胶" },
+        new MarketEvent { assetId="ore",pct=-7,text="旧轨拆完，废矿入库" },
+        new MarketEvent { assetId="ore",pct=7,text="十层加订六道闸门" },
+        new MarketEvent { assetId="moth",pct=-6,text="滤网回收，蛾粉到仓" },
+        new MarketEvent { assetId="moth",pct=7,text="夜班灯厂复工收粉" },
     };
 
     /// <summary>按「地图种子 + 层号」摇一条公告。同一张图同一层永远是同一条，读档不会换。</summary>
@@ -350,7 +534,7 @@ public static class MarketSystem
     {
         MarketAnnounce a = new MarketAnnounce();
         SeededRandom r = new SeededRandom(unchecked(state.seed * 73856093 + layer * 19349663));
-        if (r.Next(100) < 40) return a;   // 40% 的层没消息，行情平淡
+        if (r.Next(100) < 20) return a;
 
         MarketEvent e = Events[r.Next(Events.Length)];
         a.assetId = e.assetId;

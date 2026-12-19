@@ -1,143 +1,86 @@
 using UnityEngine;
 using UnityEngine.EventSystems;
-using UnityEngine.UI;
 
-// 地图的拖动 + 缩放（仿杀戮尖塔：地图比屏幕长，一次只看一段，可拖着走）。
-// ScrollRect 那条路已经废了（它的 Mask 会把节点整体裁掉），所以这里全部自己算：
-//   - 拖动：按住空白处平移，按内容/视口高度差夹住，不越界
-//   - 缩放：滚轮（或界面上的 ＋/－），范围 minZoom~maxZoom，以视口中心为锚点
-public class MapDrag : MonoBehaviour, IDragHandler, IBeginDragHandler, IEndDragHandler, IScrollHandler
+// 整座竖井保持同一比例，滚轮按层移动。挂在视口上，鼠标停在图标上也能拖动。
+public sealed class MapDrag:MonoBehaviour,IBeginDragHandler,IDragHandler,IEndDragHandler,IScrollHandler
 {
-    [Header("缩放范围（相对 整张图刚好装进屏幕 的倍率）")]
-    public float minZoom = 0.85f;
-    public float maxZoom = 2.8f;
-
-    private RectTransform content;
-    private RectTransform viewport;
-    private Canvas canvas;
-
-    private float baseScale = 1f;   // 整张图刚好入屏的比例
-    private float zoom = 1f;        // 相对 baseScale 的倍率
-    private float minY;
-    private float maxY;
-
-    public float Zoom { get { return zoom; } }
-    public bool CanPan { get { return maxY - minY > 1f; } }
-
-    public void Configure(RectTransform contentRect, RectTransform viewportRect, Canvas ownerCanvas,
-        float fitScale, float startZoom)
+    RectTransform content,viewport,backdrop;
+    Canvas canvas;
+    float target,velocity,limit,spacing,scale,fling;
+    Vector2 previousSize;
+    bool dragging;
+    float lastMove;
+    public void Configure(RectTransform body,RectTransform window,Canvas owner,float floorGap)
     {
-        content = contentRect;
-        viewport = viewportRect;
-        canvas = ownerCanvas;
-        baseScale = Mathf.Max(0.05f, fitScale);
-        zoom = Mathf.Clamp(startZoom, minZoom, maxZoom);
-
-        ApplyScale();
-        JumpToBottom();
+        content=body;viewport=window;canvas=owner;spacing=floorGap;
+        backdrop=owner.transform.Find("SceneBackdrop") as RectTransform;
+        dragging=false;velocity=fling=0;
+        Resize();
+        Place(-limit);target=-limit;
     }
-
-    public void ApplyScale()
+    void Resize()
     {
-        if (content == null) return;
-        content.localScale = Vector3.one * (baseScale * zoom);
-        RecalculateBounds();
-    }
-
-    public void RecalculateBounds()
-    {
-        if (content == null || viewport == null) return;
-
-        float contentHeight = content.sizeDelta.y * Mathf.Abs(content.localScale.y);
-        float viewportHeight = viewport.rect.height;
-        float overflow = (contentHeight - viewportHeight) * 0.5f;
-
-        if (overflow <= 1f)
-        {
-            minY = 0f;
-            maxY = 0f;
-            Vector2 centered = content.anchoredPosition;
-            centered.y = 0f;
-            content.anchoredPosition = centered;
-            return;
+        previousSize=viewport.rect.size;
+        float old=scale;
+        scale=Mathf.Clamp(Mathf.Min(previousSize.y/797f,previousSize.x/1360f),.88f,1.42f);
+        content.localScale=Vector3.one*scale;
+        limit=Mathf.Max(0,(content.sizeDelta.y*scale-previousSize.y)*.5f);
+        if(old>0){
+            target=Mathf.Clamp(target*scale/old,-limit,limit);
+            Place(content.anchoredPosition.y*scale/old);
         }
-
-        maxY = overflow;
-        minY = -overflow;
-
-        Vector2 p = content.anchoredPosition;
-        p.y = Mathf.Clamp(p.y, minY, maxY);
-        content.anchoredPosition = p;
     }
-
-    // 初始视角：从最底层（起点）开始看
-    public void JumpToBottom()
+    void Place(float p)
     {
-        if (content == null) return;
-        Vector2 p = content.anchoredPosition;
-        p.y = minY;
-        content.anchoredPosition = p;
+        p=Mathf.Clamp(p,-limit,limit);
+        content.anchoredPosition=new Vector2(0,p);
+        if(!backdrop)return;
+        float range=LivingLayer.Enabled?backdrop.rect.height*.029f:0;
+        backdrop.localScale=Vector3.one*(range>0?1.06f:1);
+        backdrop.anchoredPosition=new Vector2(0,limit>0?p/limit*range:0);
     }
-
-    /// <summary>
-    /// 把 content 里 y = contentLocalY 的那个点放到视口的竖直 anchor01 处（0=底，1=顶）。
-    /// 只挪视角、不改缩放；之后玩家照样能拖能缩 —— 这不是锁镜头，只是"回来时看这里"。
-    /// </summary>
-    public void FocusContentY(float contentLocalY, float anchor01)
+    public void FocusContentY(float y,float anchor,bool instant=true)
     {
-        if (content == null || viewport == null) return;
-        float scale = Mathf.Abs(content.localScale.y);
-        float viewportHeight = viewport.rect.height;
-        Vector2 p = content.anchoredPosition;
-        p.y = Mathf.Clamp((anchor01 - 0.5f) * viewportHeight - contentLocalY * scale, minY, maxY);
-        content.anchoredPosition = p;
+        if(!content)return;
+        dragging=false;velocity=fling=0;
+        target=Mathf.Clamp((anchor-.5f)*previousSize.y-y*scale,-limit,limit);
+        if(instant)Place(target);
     }
-
-    public void ZoomBy(float delta)
+    void LateUpdate()
     {
-        if (content == null) return;
-
-        float target = Mathf.Clamp(zoom + delta, minZoom, maxZoom);
-        if (Mathf.Abs(target - zoom) < 0.0001f) return;
-
-        // 以视口中心为锚点：缩放前后保持"视野中心看到的那一层"不动
-        float before = content.anchoredPosition.y;
-        float ratio = target / zoom;
-
-        zoom = target;
-        ApplyScale();
-
-        Vector2 p = content.anchoredPosition;
-        p.y = Mathf.Clamp(before * ratio, minY, maxY);
-        content.anchoredPosition = p;
+        if(!content||!viewport)return;
+        if(viewport.rect.size!=previousSize)Resize();
+        if(dragging||PauseMenu.IsOpen)return;
+        float p=content.anchoredPosition.y;
+        float next=Mathf.SmoothDamp(p,target,ref velocity,.155f,3600f,Time.unscaledDeltaTime);
+        if(Mathf.Abs(next-target)<.2f){next=target;velocity=0;}
+        if(next!=p||backdrop&&LivingLayer.Enabled!=(backdrop.localScale.x>1.01f))Place(next);
     }
-
-    public void OnBeginDrag(PointerEventData eventData)
+    public void OnBeginDrag(PointerEventData e)
     {
+        if(!content||PauseMenu.IsOpen)return;
+        dragging=true;velocity=fling=0;target=content.anchoredPosition.y;
     }
-
-    public void OnDrag(PointerEventData eventData)
+    public void OnDrag(PointerEventData e)
     {
-        if (content == null) return;
-        float scale = canvas != null ? Mathf.Max(canvas.scaleFactor, 0.0001f) : 1f;
-        Move(eventData.delta.y / scale);
+        if(!dragging||!content)return;
+        float dy=e.delta.y/Mathf.Max(.01f,canvas.scaleFactor);
+        lastMove=Time.unscaledTime;
+        target=Mathf.Clamp(target+dy,-limit,limit);
+        fling=Mathf.Lerp(fling,dy/Mathf.Max(.008f,Time.unscaledDeltaTime),.42f);
+        Place(target);
     }
-
-    public void OnEndDrag(PointerEventData eventData)
+    public void OnEndDrag(PointerEventData e)
     {
+        if(!dragging)return;
+        dragging=false;
+        if(Time.unscaledTime-lastMove>.085f)fling=0;
+        target=Mathf.Clamp(target+Mathf.Clamp(fling*.095f,-spacing*scale,spacing*scale),-limit,limit);
+        fling=0;
     }
-
-    // 滚轮 = 缩放（StS 的滚轮是平移，但这里地图本来就短，缩放更有用）
-    public void OnScroll(PointerEventData eventData)
+    public void OnScroll(PointerEventData e)
     {
-        ZoomBy(eventData.scrollDelta.y * 0.12f);
-    }
-
-    private void Move(float dy)
-    {
-        if (content == null) return;
-        Vector2 p = content.anchoredPosition;
-        p.y = Mathf.Clamp(p.y + dy, minY, maxY);
-        content.anchoredPosition = p;
+        if(!content||dragging||PauseMenu.IsOpen)return;
+        target=Mathf.Clamp(target-Mathf.Clamp(e.scrollDelta.y,-3,3)*spacing*scale,-limit,limit);
     }
 }

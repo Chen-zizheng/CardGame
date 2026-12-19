@@ -38,13 +38,13 @@ namespace CardCombat
         public static readonly RelicDef[] All =
         {
             new RelicDef { Id = Stopwatch, Name = "秒表", Note = "表背上刻着「代班用」。分针只能往回拨。", Flag = FlagStopwatch,
-                Desc = "每场战斗中，首张占 2 格或以上的牌少占 1 格。" },
+                Desc = "每场首张占至少 2 格的单段攻击牌，耗时缩短 1 格。" },
             new RelicDef { Id = Gloves, Name = "橡胶手套", Note = "领料单上，左手七只，右手一只。库管核过两遍。", Flag = FlagGloves,
                 Desc = "格挡牌每格的格挡值 +2。" },
             new RelicDef { Id = Bucket, Name = "拖把桶", Note = "桶底一圈小脚印。它走得慢，偶尔还要停下来等谁。", Flag = FlagBucket,
                 Desc = "格挡值高于来袭伤害时，回复 1 点灵能。" },
             new RelicDef { Id = Mask, Name = "防毒面具", Note = "滤罐上写着「茉莉花」。里面真有一小包干花。", Flag = FlagMask,
-                Desc = "开战时，前 3 格各有 5 点格挡。" },
+                Desc = "每场首次受到敌方伤害时抵消最多 5 点，不占时间格。" },
             new RelicDef { Id = Neon, Name = "霓虹灯牌", Note = "原来挂在食堂门口。六年了，「今日有鱼」还亮着。", Flag = FlagNeon,
                 Desc = "多段攻击每段伤害 +1。" },
             new RelicDef { Id = Invoice, Name = "结算单", Note = "末行小字印着「如对本人收购价有异议，请于生前提出」。", Flag = FlagInvoice,

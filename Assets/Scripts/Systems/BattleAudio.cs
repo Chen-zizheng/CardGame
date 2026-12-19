@@ -1,9 +1,9 @@
 using System.Collections.Generic;
 using UnityEngine;
 using DG.Tweening;
+using UnityEngine.SceneManagement;
 
-// 战斗音频总控。
-// 接入方式对场景零侵入：BattleSystem.Start() 里调用 BattleAudio.Ensure()，
+// 跨场景音频。在进入主菜单前建立，战斗场景另行绑定事件。
 // 音频对象在运行时自己建、自己 DontDestroyOnLoad，场景里不用摆任何东西。
 // 音效文件放在 Assets/Resources/Audio/SFX/*.wav，BGM 在 Assets/Resources/Audio/BGM/*.wav。
 public class BattleAudio : MonoBehaviour
@@ -25,7 +25,39 @@ public class BattleAudio : MonoBehaviour
     private const int SfxSourceCount = 6;
 
     private AudioSource[] sfxSources;
-    private AudioSource bgmSource;
+    private AudioSource bgmSource, previous;
+    private readonly Dictionary<string,int> resume=new Dictionary<string,int>();
+    private readonly System.Random timbre=new System.Random(2114);
+    private float lastHover=-1;
+    public void KeySound(bool press)
+    {
+        if(!press && Time.unscaledTime-lastHover<.23f)return;
+        if(!press)lastHover=Time.unscaledTime;
+        Play(press?"ui_click":"ui_hover",press?.58f:.21f);
+    }
+
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void Boot(){Ensure();}
+    void OnDestroy()
+    {
+        SceneManager.sceneLoaded-=Room;
+        if(Instance==this)Instance=null;
+    }
+    void Room(Scene scene,LoadSceneMode mode)
+    {
+        switch(scene.name){
+            case "CharacterSelectScene":
+            case "MainMenu":PlayBgm("atrium");break;
+            case "MapScene":PlayBgm("passage");break;
+            case "CampfireScene":
+            case "ShopScene":PlayBgm("interlude");break;
+            case "RewardScene":PlayBgm("passage",1.65f);break;
+            case "FailScene":
+                if(GameManager.Instance!=null&&GameManager.Instance.runWon)PlayBgm("rooftop",2f);
+                else StopBgm(1.7f);
+                break;
+        }
+    }
     private int nextSource;
     private string currentBgm = "";
 
@@ -67,6 +99,12 @@ public class BattleAudio : MonoBehaviour
         bgmSource.loop = true;
         bgmSource.spatialBlend = 0f;
         bgmSource.volume = bgmVolume;
+        previous=gameObject.AddComponent<AudioSource>();
+        previous.playOnAwake=false;
+        previous.loop=true;
+        previous.spatialBlend=0;
+        previous.volume=0;
+        SceneManager.sceneLoaded+=Room;
 
         // 设置面板里改过的音量存在 PlayerPrefs 里，进战斗时要以那份为准
         PauseMenu.ApplySavedVolumes();
@@ -76,6 +114,7 @@ public class BattleAudio : MonoBehaviour
 
     public void Play(string clipName, float volumeScale = 1f)
     {
+        if(sfxVolume<=.001f)return;
         AudioClip clip = LoadClip("Audio/SFX/" + clipName);
         if (clip == null) return;
 
@@ -85,26 +124,80 @@ public class BattleAudio : MonoBehaviour
         AudioSource src = sfxSources[nextSource];
         nextSource = (nextSource + 1) % sfxSources.Length;
 
-        src.pitch = 1f + Random.Range(-pitchJitter, pitchJitter);
+        src.pitch = 1f + (float)(timbre.NextDouble() * 2 - 1) * pitchJitter;
         src.volume = Mathf.Clamp01(sfxVolume * volumeScale);
         src.clip = clip;
         src.Play();
     }
 
+    public static bool TickSound { get; private set; }
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
+    static void LoadTick() { TickSound = PlayerPrefs.GetInt("Shift.TickSound",1)!=0; }
+
+    public static void ToggleTick()
+    {
+        TickSound = !TickSound;
+        PlayerPrefs.SetInt("Shift.TickSound", TickSound ? 1 : 0);
+    }
+
+    public void Signal(WatchCue cue,float gain)
+    {
+        if (sfxVolume <= .001f || (!TickSound && cue<=WatchCue.Tock)) return;
+        if(cue==WatchCue.Toll && !clipCache.ContainsKey("Audio/SFX/dial_Toll"))
+        {
+            float[] samples=WatchChime.Samples(cue);
+            var bell=AudioClip.Create("dial_Toll",samples.Length,1,WatchChime.Rate,false);
+            bell.SetData(samples,0);
+            clipCache["Audio/SFX/dial_Toll"]=bell;
+        }
+        Play("dial_"+cue,gain);
+    }
+
+    public void Knock(float pitch,float gain)
+    {
+        var doorKnock=LoadClip("Audio/SFX/door");
+        if(doorKnock==null)return;
+        AudioSource src = sfxSources[nextSource++ % SfxSourceCount];
+        nextSource %= SfxSourceCount;
+        src.pitch = pitch;
+        src.volume = Mathf.Clamp01(sfxVolume * gain);
+        src.clip = doorKnock;
+        src.Play();
+    }
+
     public void PlayBgm(string clipName, float fadeTime = 1.2f)
     {
-        if (currentBgm == clipName && bgmSource != null && bgmSource.isPlaying) return;
+        if (currentBgm == clipName && bgmSource != null && bgmSource.isPlaying)
+        {
+            // 前一战结算时音乐淡出了。下一次战斗即使不换曲也要恢复玩家设定的音量。
+            bgmSource.DOKill();
+            bgmSource.DOFade(bgmVolume,fadeTime).SetUpdate(true);
+            return;
+        }
         if (bgmSource == null) return;
 
         AudioClip clip = LoadClip("Audio/BGM/" + clipName);
         if (clip == null) return;
 
+        // 地图、整备和战斗都从上一次离开时继续，短场景也能听到乐曲后段。
+        if(!string.IsNullOrEmpty(currentBgm)&&bgmSource.clip && bgmSource.isPlaying)
+            resume[currentBgm]=bgmSource.timeSamples;
+        previous.DOKill();
+        previous.Stop();
+        var outgoing=bgmSource;
+        bgmSource=previous;
+        previous=outgoing;
+        outgoing.DOKill();
+        if(outgoing.isPlaying)outgoing.DOFade(0,fadeTime).SetUpdate(true).OnComplete(()=>outgoing.Stop());
         currentBgm = clipName;
         bgmSource.DOKill();
         bgmSource.clip = clip;
+        if(resume.TryGetValue(clipName,out int pos)&&pos>=0&&pos<clip.samples)
+            bgmSource.timeSamples=pos;
+        else bgmSource.timeSamples=0;
         bgmSource.volume = 0f;
         bgmSource.Play();
-        bgmSource.DOFade(bgmVolume, fadeTime);
+        bgmSource.DOFade(bgmVolume, fadeTime).SetUpdate(true);
     }
 
     public void StopBgm(float fadeTime = 0.8f)
@@ -112,7 +205,8 @@ public class BattleAudio : MonoBehaviour
         if (bgmSource == null || !bgmSource.isPlaying) return;
         currentBgm = "";
         bgmSource.DOKill();
-        bgmSource.DOFade(0f, fadeTime).OnComplete(() => bgmSource.Stop());
+        var outgoing=bgmSource;
+        outgoing.DOFade(0f, fadeTime).SetUpdate(true).OnComplete(() => outgoing.Stop());
     }
 
     // 结算时把 BGM 压下去，让胜负音效听得清
@@ -120,20 +214,23 @@ public class BattleAudio : MonoBehaviour
     {
         if (bgmSource == null) return;
         bgmSource.DOKill();
-        bgmSource.DOFade(Mathf.Clamp01(toVolume), time);
+        bgmSource.DOFade(Mathf.Clamp01(toVolume), time).SetUpdate(true);
     }
 
     public void SetVolumes(float sfx, float bgm)
     {
+        float old=sfxVolume;
         sfxVolume = Mathf.Clamp01(sfx);
         bgmVolume = Mathf.Clamp01(bgm);
 
         for (int i = 0; i < sfxSources.Length; i++)
         {
-            if (sfxSources[i] != null) sfxSources[i].volume = sfxVolume;
+            if (sfxSources[i] != null && sfxSources[i].isPlaying) sfxSources[i].volume *= old>.001f?sfxVolume/old:0f;
         }
 
-        if (bgmSource != null && currentBgm != "") bgmSource.volume = bgmVolume;
+        if (previous!=null && previous.isPlaying) {previous.DOKill();previous.Stop();}
+        if (bgmSource != null && currentBgm != "") {bgmSource.DOKill();bgmSource.volume = bgmVolume;}
+        if (bgmSource != null && currentBgm == "" && bgmVolume<=0) {bgmSource.DOKill();bgmSource.Stop();}
     }
 
     private AudioClip LoadClip(string resourcePath)
@@ -155,8 +252,6 @@ public class BattleAudio : MonoBehaviour
         if (battle == null) return;
 
         battle.CardPlayed += OnCardPlayed;
-        battle.EnemyDamaged += OnEnemyDamaged;
-        battle.PlayerDamaged += OnPlayerDamaged;
         battle.TurnStarted += OnTurnStarted;
         battle.BattleEnded += OnBattleEnded;
         battle.CardsDrawn += OnCardsDrawn;
@@ -164,6 +259,7 @@ public class BattleAudio : MonoBehaviour
 
     private void OnCardPlayed(CardData card)
     {
+        if (card != null && card.kind == CardCombat.CardKind.Time) return;
         if (card == null) { Play("card_play"); return; }
 
         switch (card.cardType)
@@ -183,17 +279,6 @@ public class BattleAudio : MonoBehaviour
         }
 
         if (card.energyGain > 0) Play("energy_gain", 0.7f);
-    }
-
-    private void OnEnemyDamaged(int damage, int remainingHp)
-    {
-        // 伤害越高，打击感越重
-        Play(damage >= 10 ? "hit_heavy" : "hit");
-    }
-
-    private void OnPlayerDamaged(int damage, int remainingHp)
-    {
-        Play("hit_player");
     }
 
     private void OnTurnStarted(int turn)
