@@ -8,7 +8,9 @@ using CardCombat;
 public struct MarketBar
 {
     public int floor, open, high, low, close;
-    public MarketBar(int f,int p){floor=f;open=high=low=close=p;}
+    // The quote is fixed for the floor. Buys at that quote share one marker.
+    public int bought;
+    public MarketBar(int f,int p){floor=f;open=high=low=close=p;bought=0;}
     public void Tick(int value){close=value; high=Mathf.Max(high,value); low=Mathf.Min(low,value);}
 }
 
@@ -28,10 +30,43 @@ public class MarketAsset
     // 0 表示旧档成本未知，完整平仓后从下一笔重新计。
     public int longCost;
     public int Basis => units<0 ? frozen-margin : longCost;
-    public int Floating => units<0 ? frozen-margin+units*price : units*price-longCost;
+    // Keep a fractional unit cost for display and subsequent purchases.
+    // The legacy integer total remains readable by earlier saves.
+    public double longAverage;
+    public bool KnownCost => units != 0 && Basis > 0;
+    public double EntryPrice => !KnownCost ? 0 :
+        units > 0 && longAverage > 0 ? longAverage : (double)Basis / Math.Abs(units);
+    public double OpenProfit => KnownCost ? (price - EntryPrice) * units : 0;
+    public void AddPurchase(int count)
+    {
+        if (count <= 0) return;
+        int held = Math.Max(0, units);
+        if (held == 0 || KnownCost)
+        {
+            longAverage = (held * EntryPrice + price * count) / (held + count);
+            longCost = (int)Math.Round(longAverage * (held + count));
+        }
+        if (bars == null || bars.Count == 0) return;
+        int last = bars.Count - 1;
+        var bar = bars[last];
+        bar.bought += count;
+        bars[last] = bar;
+    }
+    // A grant has zero purchase cost and no trade marker. Use the same
+    // opening valuation as the sale alternative for subsequent P/L.
+    public void Grant()
+    {
+        if(units<0 || units>=MarketSystem.MaxLongUnits)throw new InvalidOperationException();
+        if(units==0 || KnownCost)
+        {
+            longAverage=(EntryPrice*units+price)/(units+1);
+            longCost=(int)Math.Round(longAverage*(units+1));
+        }
+        units++;
+    }
     public void ReduceLong(int sold)
     {
-        if(sold>0 && units>0)longCost-=Mathf.RoundToInt((float)longCost*sold/units);
+        if (sold > 0 && units > 0) longCost = (int)Math.Round(EntryPrice * Math.Max(0, units - sold));
     }
     public int frozen;
     public int units;            // 持仓手数，负数 = 做空
@@ -136,6 +171,7 @@ public static class MarketSystem
                 c.price = a.price; c.layerStartPrice = a.layerStartPrice;
                 c.kills = a.kills; c.units = a.units; c.frozen = a.frozen;
                 c.longCost=a.longCost;
+                c.longAverage=a.units>0 ? a.EntryPrice : 0;
                 c.pending=a.pending;c.last=a.last;c.margin=a.margin;
                 c.bars = a.bars == null ? new List<MarketBar>() : new List<MarketBar>(a.bars);
                 copy.assets.Add(c);
@@ -165,6 +201,9 @@ public static class MarketSystem
             // 旧存档只知道本层开市价和当前价，不补造之前的行情。
             if(a.margin<0 || a.margin>a.frozen)return false;
             if(a.pending!=-10 && a.pending!=8 && a.pending!=-2)a.pending=0;
+            if (a.units <= 0 || a.longCost <= 0) { a.longAverage = 0; a.longCost = 0; }
+            else if (!(a.longAverage > 0) || Math.Abs(a.longAverage*a.units - a.longCost) > .501)
+                a.longAverage = (double)a.longCost / a.units;
             if(a.bars==null)a.bars=new List<MarketBar>();
             int previous=0;
             bool valid=a.bars.Count>0;
@@ -230,26 +269,19 @@ public static class MarketSystem
     {
         switch(id)
         {
-            case "slime":case "eel":return Find("glue");
-            case "giant":case "tank":return Find("ore");
-            case "moth":return Find("moth");
+            case "angler":case "coil":case "pitcher":case "slime":case "eel":return Find("glue");
+            case "tide":case "knight":case "giant":case "tank":return Find("ore");
+            case "orchid":case "bloom":case "owl":case "moth":return Find("moth");
             default:return null;
         }
     }
-    public static string Source(string id)=>id=="glue"?"史莱姆、游丝":id=="ore"?"羊巨人、锈壳":"鳞蛾";
+    public static string Source(string id)=>id=="glue"?"史莱姆、鱼鳗、捕灯笼":id=="ore"?"甲壳、巨人、骑士":"鳞蛾、螳螂、花后、巡夜枭";
+    public static int LastFloor=>GameManager.Instance!=null?GameManager.Instance.totalStageCount:10;
+    public static int ShortLimit=>Layer<=3?1:Layer<=8?2:MaxShortUnits;
+    public static bool CanOpenShort=>Layer<LastFloor && MapManager.Instance!=null &&
+        MapManager.Instance.VisitedDepth<Layer;
     public static int Margin(MarketAsset a)=>(a.price+3)/4;
 
-    public static string BattleReport
-    {
-        get
-        {
-            if(ready)foreach(var a in state.assets)if(a.pending!=0)
-                return a.name+"  ·  "+Supply(a)+"    /    下层开市结算";
-            return "";
-        }
-    }
-    public static string Supply(MarketAsset a)=>a.pending==-10?"完整回收，供给增加":
-        a.pending>0?"材料破损，供给减少":"常规回收";
     public static void OnBattleWon(string speciesId,int grade)
     {
         var a=ForEnemy(speciesId);
@@ -281,7 +313,7 @@ public static class MarketSystem
     static string Factor(MarketAsset a)
     {
         var parts=new List<string>();
-        if(a.pending!=0)parts.Add(a.pending==-10?"完整回收":a.pending>0?"材料破损":"常规回收");
+        if(a.pending!=0)parts.Add(a.pending>0?"破损减产":a.pending==-10?"回收增产":"常规到货");
         if(Pump(a)!=0)parts.Add("泵房采购");
         if(ClinicPressure(a)!=0)parts.Add(ClinicPressure(a)<0?"医务室收货":"囤胶缺货");
         if(News(a)!=0)parts.Add(News(a)>0?"急购":"到货");
@@ -290,32 +322,26 @@ public static class MarketSystem
     }
     public static string Outlook(MarketAsset a)
     {
-        if(Layer>=10)return "进入最终战后不再开市";
+        if(Layer>=LastFloor)return "进入最终战后不再开市";
         int b=Bias(a);
         return Factor(a)+"    ·    "+(b<=-3?"偏跌":b>=3?"偏涨":"方向未明")+"，到货量未定";
     }
     public static string Intel(MarketAsset a,bool doctor)
     {
         string prefix=doctor?"解剖记录":"清运记录";
-        if(Layer>=10)return "本班最后一次开市";
+        if(Layer>=LastFloor)return "本班最后一次开市";
         bool known=doctor?a.id!="ore":a.id=="ore";
         if(!known)return prefix+"    /    暂无该品种的入库记录";
         int n=Arrival(a.id,Layer+1);
         return prefix+"    /    "+(n<-6?"运抵的货比往常多":n>6?"运抵的货比往常少":"到货量接近平日");
     }
-    public static string Bulletin(int ahead)
-    {
-        var clue=ahead==1 && state.announce!=null?state.announce:RollAnnounce(Layer+ahead);
-        return "B"+(Layer+ahead).ToString("00")+"    "+(string.IsNullOrEmpty(clue.text)?"暂无大宗订单":clue.text);
-    }
-
     // 0 unsigned, 1 fixed price, 2 delivered, 3 missed, 4 withheld.
     public static int Clinic=>state.clinic;
     public const int SigningCost=8, ContractPrice=92, EmergencyPrice=55;
     public static int Bid=>state.clinic==1?ContractPrice:EmergencyPrice;
     public static string PriceTag(MarketAsset a)
     {
-        string product=a.id=="glue"?"热饮":a.id=="moth"?"卡牌":"遗物和整备";
+        string product=a.id=="glue"?"热饮":a.id=="moth"?"卡牌":"遗物和第二次整备";
         int shift=Offset(a.id);
         return product+(shift==0?"原价":shift>0?"贵 "+shift+" 点":"便宜 "+(-shift)+" 点");
     }
@@ -428,8 +454,7 @@ public static class MarketSystem
         gm.currentGold -= cost;
         if(cover>0)a.margin-=a.margin*cover/(-a.units);
         a.frozen -= release;
-        if(units>cover && (a.units<=0 || a.longCost>0))
-            a.longCost+=a.price*(units-cover);
+        a.AddPurchase(units - cover);
         a.units += units;
         Debug.Log("[市场] 买入 " + a.name + " " + units + " 手 × " + a.price + " = -" + cost + "，持仓 " + a.units);
         return true;
@@ -442,7 +467,7 @@ public static class MarketSystem
         MarketAsset a = Find(id);
         GameManager gm = GameManager.Instance;
         if (a == null || gm == null) return false;
-        if (a.units - units < -MaxShortUnits) return false;
+        if(units>a.units && (!CanOpenShort || a.units-units < -ShortLimit))return false;
 
         int sold = Mathf.Min(units, Mathf.Max(0, a.units));
         int income = a.price * sold;
@@ -524,7 +549,7 @@ public static class MarketSystem
         new MarketEvent { assetId="glue",pct=-6,text="冷库断电，密封胶急售" },
         new MarketEvent { assetId="glue",pct=7,text="医务室加订封口胶" },
         new MarketEvent { assetId="ore",pct=-7,text="旧轨拆完，废矿入库" },
-        new MarketEvent { assetId="ore",pct=7,text="十层加订六道闸门" },
+        new MarketEvent { assetId="ore",pct=7,text="末站加订六道闸门" },
         new MarketEvent { assetId="moth",pct=-6,text="滤网回收，蛾粉到仓" },
         new MarketEvent { assetId="moth",pct=7,text="夜班灯厂复工收粉" },
     };

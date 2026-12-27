@@ -148,7 +148,13 @@ public class EventPanel : MonoBehaviour
             EventChoice choice = def.Choices[i];
             float y = -i * step;
 
-            Button btn=StoryChoice.Row(_choiceRoot,"Choice_"+i,choice.Label,choice.Hint,i+1,-y);
+            string hint=choice.Hint;
+            if(choice.StyleCard)
+            {
+                var style=StyleDef.Get(GameManager.Instance.style);
+                hint=style==null?"生命 -8 · 补给点 +80":"生命 -8 · 获得「"+CardLibrary.GetUpgraded(style.Card).Name+"」";
+            }
+            Button btn=StoryChoice.Row(_choiceRoot,"Choice_"+i,choice.Label,hint,i+1,-y);
             int index = i;
             btn.onClick.AddListener(() => Pick(def, index));
         }
@@ -192,9 +198,16 @@ public class EventPanel : MonoBehaviour
 
         if (c.Gold != 0) gm.currentGold = Mathf.Max(0, gm.currentGold + c.Gold);
 
-        if (!string.IsNullOrEmpty(c.AddCard))
+        string add=c.AddCard;
+        if(c.StyleCard)
         {
-            CardData card = DeckFactory.FromId(c.AddCard);
+            var style=StyleDef.Get(gm.style);
+            if(style==null)gm.currentGold+=80;
+            else add=CardLibrary.UpgradeOf(style.Card);
+        }
+        if (!string.IsNullOrEmpty(add))
+        {
+            CardData card = DeckFactory.FromId(add);
             if (card != null)
             {
                 gm.playerDeck.Add(card);
@@ -210,9 +223,7 @@ public class EventPanel : MonoBehaviour
 
         if (c.GiveRelic)
         {
-            string id = RelicLibrary.RollNew(gm.relics, new SeededRandom(System.Environment.TickCount));
-            if (!string.IsNullOrEmpty(id) && gm.AddRelic(id))
-                changes.Add("获得遗物「" + RelicLibrary.Get(id).Name + "」");
+            if(RelicDraft.Queue(gm)) changes.Add("离开后选择遗物");
             else gm.currentGold += 80;   // 遗物集齐了就折算成钱，别给一个空选项
         }
 

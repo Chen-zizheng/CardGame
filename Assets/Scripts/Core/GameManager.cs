@@ -26,6 +26,7 @@ public class GameManager : MonoBehaviour
     public int currentPlayerHp;
     [Header("【玩家资源】")]
     public CardCombat.Discipline style;
+    public RewardTicket ticket;
     public Spillway water=new Spillway();
     public int supplyFloor;  // 仅记录本局最近取货的楼层。
     public int currentGold = 100; // 初始给100块钱启动资金
@@ -49,9 +50,8 @@ public class GameManager : MonoBehaviour
     // 遗物跨战斗保留，是本局内"你这局捡到了什么"的记录。存档会把它一起带走。
     public List<string> relics = new List<string>();
 
-    [Header("【本局天赋】")]
-    // 天赋每 3 层二选一（3 / 6 / 9 层之后），本局内一直有效，存档一起带走。
-    public List<string> talents = new List<string>();
+    // Persist the actual offers until the player commits to one.
+    public List<string> relicOffers=new List<string>();
 
     [Header("【本局统计（结算屏用，每开一局清零）】")]
     // 这些数只在战斗结束时累加，谁都不会因为它们改变数值，所以掉线/回滚都不影响平衡。
@@ -118,42 +118,9 @@ public class GameManager : MonoBehaviour
     /// <summary>拿一件遗物。重复的不给，返回 false 让调用方换一件。</summary>
     public bool AddRelic(string id)
     {
-        if (string.IsNullOrEmpty(id) || relics == null || HasRelic(id)) return false;
+        if (RelicLibrary.Get(id)==null || relics == null || HasRelic(id)) return false;
         relics.Add(id);
         return true;
-    }
-
-    /// <summary>已经拿到这条天赋了吗（id 见 TalentLibrary）。</summary>
-    public bool HasTalent(string id)
-    {
-        if (string.IsNullOrEmpty(id) || talents == null) return false;
-        for (int i = 0; i < talents.Count; i++) if (talents[i] == id) return true;
-        return false;
-    }
-
-    /// <summary>拿一条天赋。重复的不给。</summary>
-    public bool AddTalent(string id)
-    {
-        if (string.IsNullOrEmpty(id) || talents == null || HasTalent(id)) return false;
-        talents.Add(id);
-        return true;
-    }
-
-    /// <summary>还有几条本能没长出来（开局自带 1 条，之后 3/6/9 层各一条）。</summary>
-    public int PendingTalents()
-    {
-        int depth = MapManager.Instance != null ? MapManager.Instance.VisitedDepth : 0;
-        int earned = 1 + TalentLibrary.SlotsForStage(depth);
-        int taken = talents != null ? talents.Count : 0;
-        return Mathf.Max(0, earned - taken);
-    }
-
-    /// <summary>这一局角色对应的本能池（0 清道夫 / 1 解剖师，与 PassiveSkillType 同值）。</summary>
-    public int InstinctOwner()
-    {
-        if (currentCharacter == null) return TalentLibrary.Sweeper;
-        return currentCharacter.passiveSkill == PassiveSkillType.Dissector_Tempo
-            ? TalentLibrary.Dissector : TalentLibrary.Sweeper;
     }
 
     /// <summary>
@@ -170,6 +137,7 @@ public class GameManager : MonoBehaviour
         water=new Spillway();
         supplyFloor = 0;
         style = CardCombat.Discipline.None;
+        ticket=null;
 
         if (relics == null) relics = new List<string>();
         relics.Clear();
@@ -177,11 +145,7 @@ public class GameManager : MonoBehaviour
         if (eventsSeen == null) eventsSeen = new List<string>();
         eventsSeen.Clear();
 
-        if (talents == null) talents = new List<string>();
-        talents.Clear();
-        // 每个角色出生就带一条本能（清道夫铁壁 / 解剖师轻装），这是她的身份而不是随机奖励
-        TalentDef starter = TalentLibrary.StarterFor(InstinctOwner());
-        if (starter != null) talents.Add(starter.Id);
+        relicOffers.Clear();
 
         // 战绩清零：结算屏（ResultScreen）读的就是这两个数
         runWins = 0;
@@ -227,6 +191,7 @@ public class GameManager : MonoBehaviour
         if (MapManager.Instance != null)
         {
             MapManager.Instance.GenerateNewMap();
+            SyncStageCountFromMap();
         }
 
         // 6. 市场开张：基准价，公告由地图种子决定（同一张图同一层永远同一条消息）。

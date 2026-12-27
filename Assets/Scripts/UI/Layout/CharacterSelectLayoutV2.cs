@@ -97,10 +97,10 @@ public static class CharacterSelectLayoutV2
         ShiftRain.Attach(backdrop.rectTransform,50);
         if (title != null) title.transform.SetParent(root,false);
         RosterLine(root,"RosterIndex","CT-09    /    夜班交接",199f,22f,Ac);
-        RosterLine(root,"RosterCall","十层来了一张请假条。\n谁去接这个班？",412f,30f,T(.98f));
-        RosterLine(root,"RosterA","清道夫    /    格挡回收，攒够再反击。",610f,23f,new Color32(255,209,144,255));
-        RosterLine(root,"RosterB","解剖师    /    连打短牌，抢在对方前面。",676f,23f,Ac);
-        RosterLine(root,"RosterTip","点击右侧肖像出发",862f,20f,T(.75f));
+        RosterLine(root,"RosterCall","末站来了一张请假条。\n谁去接这个班？",412f,30f,T(.98f));
+        RosterLine(root,"RosterA","清道夫    /    格挡回收",610f,23f,new Color32(255,209,144,255));
+        RosterLine(root,"RosterB","解剖师    /    短牌连击",676f,23f,Ac);
+        RosterLine(root,"RosterTip","点击肖像出发",878f,20f,T(.75f));
         Reparent(root, "WarriorButton");
         Reparent(root, "RangerButton");
         Transform staleHint = root.Find("SelectHint");
@@ -215,7 +215,8 @@ public static class CharacterSelectLayoutV2
         bio.lineSpacing = 9f;   // 目标 lh22，实机校准项
         Place(bio.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -452f), new Vector2(440f, 66f));
 
-        BuildInstinct(go.transform, data);
+        var retired=go.transform.Find("InstinctPlate");
+        if(retired)retired.gameObject.SetActive(false);
         BuildHoverAndFocus(go, btn);
         CardMotes.Attach(rt, CardW, CardH);
     }
@@ -366,52 +367,6 @@ public static class CharacterSelectLayoutV2
         glow.SetSiblingIndex(1);
     }
 
-    // 初始本能 chip：零边框 surface .08，文案逐字取 TalentLibrary（不做 Replace）
-    private static void BuildInstinct(Transform card, CharacterData data)
-    {
-        if (data == null) return;
-        int owner = data.passiveSkill == PassiveSkillType.Dissector_Tempo ? TalentLibrary.Dissector : TalentLibrary.Sweeper;
-        TalentDef starter = TalentLibrary.StarterFor(owner);
-
-        Transform plate = card.Find("InstinctPlate");
-        if (plate == null)
-        {
-            GameObject obj = new GameObject("InstinctPlate", typeof(RectTransform), typeof(Image));
-            obj.transform.SetParent(card, false);
-            plate = obj.transform;
-        }
-        Place(plate.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(30f, -654f), new Vector2(440f, 84f));
-        Image img = plate.GetComponent<Image>();
-        UiSkin.Frame(img, T(0.08f), Clear, 0, 12);
-        img.raycastTarget = false;
-
-        Transform iconT = plate.Find("Icon");
-        if (iconT == null)
-        {
-            GameObject obj = new GameObject("Icon", typeof(RectTransform), typeof(Image));
-            obj.transform.SetParent(plate, false);
-            iconT = obj.transform;
-        }
-        Place(iconT.GetComponent<RectTransform>(), new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(18f, -30f), new Vector2(24f, 24f));
-        Image icon = iconT.GetComponent<Image>();
-        icon.raycastTarget = false;
-        icon.preserveAspect = true;
-        icon.sprite = starter != null ? UiSkin.LoadSprite("Art/Talents/" + starter.Icon) : null;
-        icon.color = icon.sprite != null ? Color.white : Clear;
-
-        TextMeshProUGUI kick = EnsureText(plate, "Kicker", "初始本能", 15f, Ac, 4f);
-        Place(kick.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -14f), new Vector2(360f, 16f));
-        TextMeshProUGUI iname = EnsureText(plate, "InstinctName", starter != null ? starter.Name : "无", 16f, T(1f), 0f);
-        iname.fontStyle = FontStyles.Bold;
-        Place(iname.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -32f), new Vector2(360f, 22f));
-        TextMeshProUGUI idesc = EnsureText(plate, "InstinctDesc", starter != null ? starter.Desc : "", 15f, T(.92f), 0f);
-        idesc.enableWordWrapping = false;
-        idesc.overflowMode = TextOverflowModes.Ellipsis;
-        Place(idesc.rectTransform, new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(58f, -56f), new Vector2(364f, 16f));
-        plate.SetAsLastSibling();
-    }
-
-    // hover：提亮(ColorTint)+淡环 .35，不放大（样张决策）；focus：薄荷环 .90 + 名字变薄荷
     private static void BuildHoverAndFocus(GameObject card, Button btn)
     {
         CharacterCardHover hover = card.GetComponent<CharacterCardHover>();

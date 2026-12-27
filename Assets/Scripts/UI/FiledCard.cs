@@ -32,6 +32,10 @@ public sealed class FiledCard : MonoBehaviour, IPointerEnterHandler, IPointerExi
         return item;
     }
 
+    public void PreviewReward(CardDef card,bool chain)
+    {
+        CombatView.PrintFiledStats(slot,card,chain,true);
+    }
     public void Pin(bool value) { pinned=value; Refresh(); }
     void Refresh()
     {
@@ -73,6 +77,34 @@ internal static class DeckNotes
         return n;
     }
 
+    public static string StyleEffect(GameManager gm, StyleDef method, bool linked)
+    {
+        int limit = method.Capacity(gm.playerDeck.ConvertAll(Resolve),linked);
+        return method.Effect(linked, limit);
+    }
+
+    public static int Slots(GameManager gm,CardDef card) =>
+        gm && gm.style==Discipline.Salvage && CardLibrary.BaseId(card.Id)==CardLibrary.Scrap ? 1:card.Duration;
+
+    public static string Describe(GameManager gm,CardDef card,bool acquiring=false)
+    {
+        if(card.HitsPerTick>0 && gm.style==Discipline.Chain)
+        {
+            var deck=gm.playerDeck.ConvertAll(Resolve);
+            if(acquiring)deck.Add(card);
+            int limit=StyleDef.Get(gm.style).Capacity(deck);
+            int relics=RelicLibrary.MaskOf(gm.relics);
+            int low=StyleDef.ChainDamage(card,limit,false,relics);
+            int high=StyleDef.ChainDamage(card,limit,true,relics);
+            return low+"×"+card.Duration+" 伤害，耗 2 层标记可打 "+high+"×"+card.Duration+"。";
+        }
+        string rules=CardLibrary.Describe(card);
+        if(card.HitsPerTick>0 && gm.HasRelic(RelicLibrary.Spool))
+            rules=rules.Replace("末段标记 +1","末段标记 +2");
+        if(Slots(gm,card)==card.Duration)return rules;
+        return rules.Replace("占 "+card.Duration+" 格。","占 1 格。");
+    }
+
     public static bool LongAttack(CardDef d) => d.Kind==CardKind.Attack && d.Duration>1 && d.HitsPerTick==0;
     public static bool Mark(CardDef d) => CardLibrary.BaseId(d.Id)==CardLibrary.Trace || d.HitsPerTick>0;
 
@@ -80,9 +112,37 @@ internal static class DeckNotes
     public static string Link(GameManager gm,CardDef d)
     {
         var method=StyleDef.Get(gm.style);
+        string id=CardLibrary.BaseId(d.Id);
+        string role=method?.Role(d);
+        if(role!=null)
+        {
+            string plan=method.Sequence;
+            if(gm.style==Discipline.Salvage && (d.ConsumeGauge || d.Kind==CardKind.Stagger))
+                plan="攒 8 废料 → 卸力 → 4 格内清运";
+            if(gm.style==Discipline.Salvage && id==CardLibrary.Scrap)plan="废料铲只占 1 格，保留废料";
+            if(gm.style==Discipline.Hammer && id==CardLibrary.Overclock)plan="快斩接重击，触发追击";
+            if(gm.style==Discipline.Hammer && method.Matches(d))plan="一格攻击 → 原长至少三格的单击";
+            if(gm.style==Discipline.Hunt && d.HitsPerTick>0)plan="叠到两层 → 引爆标记";
+            if(gm.style==Discipline.Chime && id==CardLibrary.Afterimage)plan="攻击 → 残影 → 两格以上攻击";
+            if(gm.style==Discipline.Riposte && d.Kind==CardKind.Attack && d.Block>0)plan="蓄力挡半伤，落锤反击";
+            return method.Name+" · "+role+(method.Matches(d)?" · 可提升流派":"")+"\n"+plan;
+        }
+        if(id==CardLibrary.Rupture && gm.HasRelic(RelicLibrary.Lens))return "猎镜 · 引爆 3 层抽 1 张";
+        if(id==CardLibrary.Haul && gm.HasRelic(RelicLibrary.Tank))return "回流罐 · 消耗至少 8 点，返 3 点并加速下次长攻击";
+        if(id==CardLibrary.Afterimage && gm.HasRelic(RelicLibrary.Bell))return "回声铃 · 敌招前 2 格内伤害 +5";
+        if(d.HitsPerTick>0 && gm.HasRelic(RelicLibrary.Spool))return "缝合线 · 多叠 1 层标记";
+        if(d.Kind==CardKind.Guard && gm.HasRelic(RelicLibrary.Piston))return "反冲活塞 · 全挡后 3 格内反击 +4";
+        if(d.Kind==CardKind.Stagger && gm.HasRelic(RelicLibrary.Glass))return "逆流沙漏 · 打断抽 1 张";
+        if(LongAttack(d) && d.Duration>=3 && gm.HasRelic(RelicLibrary.Anvil))return "落锤 · 原本至少 3 格的单段攻击伤害 +5";
+        if (gm.style == Discipline.Salvage)
+        {
+            if (d.GaugeGainMul > 1f) return "挡中找清运";
+            if (CardLibrary.BaseId(d.Id)==CardLibrary.Scrap) return "回收流只占 1 格";
+            if (CardLibrary.BaseId(d.Id)==CardLibrary.Sweep) return "满 6 提前一格，护 6";
+            if (d.ConsumeGauge) return "攒 8 点卸力，接清运";
+        }
         if(method!=null && method.Matches(d))
-            return method.Name+" · "+method.Effect(gm.HasRelic(method.Relic));
-        bool Talent(string id) => gm.talents!=null && gm.talents.Contains(id);
+            return method.Name+" · "+StyleEffect(gm,method,gm.HasRelic(method.Relic));
         bool Own(string id) => Count(gm,c=>CardLibrary.BaseId(c.Id)==id)>0;
         string key=CardLibrary.BaseId(d.Id);
         if(key==CardLibrary.Rupture)
@@ -93,17 +153,17 @@ internal static class DeckNotes
         if(Mark(d) && Own(CardLibrary.Rupture))
             return "搭配「引爆标记」，每层多 5 伤害";
         if(d.GaugeDamagePercent>0)
-            return "有 "+Count(gm,c=>c.Block>0)+" 张牌能靠格挡积攒回收值";
+            return "有 "+Count(gm,c=>c.Block>0)+" 张牌能靠格挡积攒废料";
         if(d.Kind==CardKind.Guard)
         {
-            if(Talent(TalentLibrary.Brace))
-                return "「铁壁」延长 1 格，实际覆盖 "+(d.Duration+1)+" 格";
+            if(gm.HasRelic(RelicLibrary.Brace))
+                return "「延展盾」延长 1 格，实际覆盖 "+(d.Duration+1)+" 格";
             if(gm.HasRelic(RelicLibrary.Gloves))return "「橡胶手套」让每格格挡提高到 "+(d.Block+2);
-            if(Own(CardLibrary.Haul))return "挡下的伤害可为「清运」积攒回收值";
+            if(Own(CardLibrary.Haul))return "挡下的伤害可为「清运」积攒废料";
             return "覆盖命中格就能挡伤，霸体也有效";
         }
-        if(d.HitsPerTick>0 && Talent(TalentLibrary.Multi))
-            return "「连击」使每段多造成 "+TalentLibrary.MultiBonus+" 点伤害";
+        if(d.HitsPerTick>0 && gm.HasRelic(RelicLibrary.Multi))
+            return "「三棱针」使每段多造成 "+RelicLibrary.MultiBonus+" 点伤害";
         if(d.HitsPerTick>0 && gm.HasRelic(RelicLibrary.Neon))
             return "「霓虹灯牌」使每段多造成 1 点伤害";
         if(key==CardLibrary.Overclock) return "有 "+Count(gm,LongAttack)+" 张单段长攻击可缩短";
@@ -113,9 +173,9 @@ internal static class DeckNotes
         if(key==CardLibrary.Freeze || key==CardLibrary.Steal)
             return "可为 "+Count(gm,c=>c.Duration>=3)+" 张长牌争取出手时间";
         if(d.Kind==CardKind.Stagger)
-            return Talent(TalentLibrary.Interrupt) ? "「精准卸力」让打断额外造成伤害" : "敌方霸体招式需要靠格挡应对";
-        if(d.Kind==CardKind.Attack && d.Duration==1 && Talent(TalentLibrary.Light))
-            return "「轻装」提供 "+TalentLibrary.LightBonus+" 点额外伤害";
+            return gm.HasRelic(RelicLibrary.Interrupt) ? "「卸力刃」让打断额外造成伤害" : "敌方霸体招式需要靠格挡应对";
+        if(d.Kind==CardKind.Attack && d.Duration==1 && gm.HasRelic(RelicLibrary.Light))
+            return "「轻羽」提供 "+RelicLibrary.LightBonus+" 点额外伤害";
         if(LongAttack(d) && Own(CardLibrary.Overclock))return "「超频」生效时缩短 1 格";
         if(LongAttack(d) && gm.HasRelic(RelicLibrary.Stopwatch))return "「秒表」可缩短首张单段长攻击";
         if(d.Heal>0 || d.SelfDamage>0)

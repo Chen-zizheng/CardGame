@@ -12,15 +12,19 @@ public partial class CodexPanel
     {
         var gold=new Color32(255,208,139,255);
         var order=EnemyLibrary.Order;
-        for(int i=0;i<order.Length;i++)
+        Tabs(true);
+        var list=dossiers[shelf];
+        if(System.Array.IndexOf(list,specimen)<0)specimen=list[0];
+        for(int j=0;j<list.Length;j++)
         {
+            int i=list[j];
             int idx=i;
             bool active = i==specimen;
             string id=order[i];
             var note=ObservationBook.Get(i);
             var btn=UiSkin.CreateButton(_content,"File_"+id,
                 EnemyLibrary.Get(id).Name+"     "+ObservationBook.Count(note.pages)+" / 4",
-                Cbook,Cbook,new Vector2(-592,214-i*81),new Vector2(247,67),21);
+                Cbook,Cbook,new Vector2(-592,214-j*81),new Vector2(247,67),21);
             UiSkin.Frame(btn.GetComponent<Image>(),active ? new Color(.09f,.27f,.26f) : new Color(.05f,.08f,.11f),
                 active ? Mint : new Color(.25f,.32f,.34f),1,8);
             btn.GetComponentInChildren<TextMeshProUGUI>().color = active ? Mint : Ink;

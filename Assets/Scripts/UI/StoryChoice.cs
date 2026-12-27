@@ -59,20 +59,6 @@ public sealed class StoryChoice : BrassPlate
         t.enableAutoSizing=true;t.fontSizeMax=size;t.fontSizeMin=size-4;
         return t;
     }
-    public static Button Watch(Transform parent,TalentDef def,float x)
-    {
-        var s=Make(parent,"Talent_"+def.Id,x,0,368,480,true);
-        s.trim=x<=0?Gold:Jade;
-        var icon=UiSkin.CreatePanel(s.transform,"Icon",Color.white);
-        icon.sprite=UiSkin.LoadSprite("Art/Talents/"+def.Icon);
-        icon.preserveAspect=true;
-        UiSkin.SetRect(icon.gameObject,C,C,new Vector2(0,82),Vector2.one*135);
-        s.symbol=icon.rectTransform;
-        s.caption=Text(s.transform,"Name",def.Name,0,-68,345,60,37,Parchment,true);
-        Text(s.transform,"Desc",def.Desc,0,-143,329,88,23,UiSkin.Ink,true).lineSpacing=9;
-        Text(s.transform,"Accept","选择「"+def.Name+"」",0,-215,304,42,19,s.trim,true);
-        return s.key;
-    }
     public static Button Row(RectTransform parent,string name,string label,string hint,int number,float top)
     {
         var s=Make(parent,name,0,0,756,106,false);

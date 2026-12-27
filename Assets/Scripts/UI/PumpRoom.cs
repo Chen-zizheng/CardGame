@@ -23,35 +23,107 @@ public sealed class PumpRoom : MonoBehaviour
         line.fontSizeMin=size*.79f;line.fontSizeMax=size;
         return line;
     }
-    static string Hint()
-    {
-        if(S.outcome>0)return S.outcome==1?"水道已开，送幼体去天台":"录音已接通，去值守室广播";
-        int f=Spillway.Floor;
-        if(f>8)return "本班泵房已关闭";
-        if(f==8)return S.Door?"进入本层其他房间前可探索":"泵房缺少钥匙或物资";
-        if(!S.HasKey)return f<=2?"去二层职业事件找钥匙":f<=4?"四层事件还有一把钥匙":f<=6?"六层实验室有备用钥匙":"本班错过了钥匙";
-        return S.Supplied?"八层可进入零号泵房":"七层离开前，在股市交付一份";
-    }
-    public static void Mount(Transform canvas,Action rebuild)
+    public static void Starter(Transform canvas,Action rebuild)
     {
         if(!Spillway.FacilityMap || S==null)return;
-        var old=canvas.Find("WaterLog");
-        if(old){old.gameObject.SetActive(false);Destroy(old.gameObject);}
-        bool open=Spillway.Floor==8 && S.Door;
-        var btn=UiSkin.CreateButton(canvas,"WaterLog","",Vector2.up,Vector2.up,new Vector2(33,-238),new Vector2(346,92),20);
-        BrassPlate.Fit(btn,Deep,open?Foam:Gold);
-        string name=open?"进入零号泵房":Spillway.Floor==1?"交班簿    /    起始牌":"交班簿    /    水线";
-        Label(btn.transform,"Branch",name,0,17,300,35,23,open?Foam:Gold,true);
-        Label(btn.transform,"Next",Hint(),0,-19,302,31,18,UiSkin.Ink,true);
-        btn.onClick.AddListener(()=>{if(open)Enter(canvas,rebuild);else Book(canvas,rebuild);});
+        int floor=Spillway.Floor;
+        bool start=floor==1 && S.starter==0 && (Spillway.Known(0)||Spillway.Known(1)||Spillway.Known(2));
+        var old=canvas.Find("StarterBook");
+        if(old){old.gameObject.SetActive(start);return;}
+        if(!start)return;
+        var key=UiSkin.CreateButton(canvas,"StarterBook","换牌",Vector2.one,Vector2.one,
+            new Vector2(-220,-110),new Vector2(158,52),22);
+        BrassPlate.Fit(key,Deep,Gold);
+        key.onClick.AddListener(()=>Book(canvas,rebuild));
     }
-    public static void RefreshMap()
+
+    public static bool HasDesk => !current && Spillway.FacilityMap && (Spillway.Window ||
+        Spillway.Floor==8 && !string.IsNullOrEmpty(MarketSystem.Letter));
+    public static void OpenDesk(Transform canvas,Action rebuild)
     {
-        var map=FindObjectOfType<MapView>();
-        if(!map)return;
-        var canvas=map.GetComponentInParent<Canvas>()??FindObjectOfType<Canvas>();
-        if(canvas)Mount(canvas.transform,map.RebuildMap);
+        if(!HasDesk)return;
+        var r=Show(canvas,"records",rebuild);
+        if(!r)return;
+        if(Spillway.Floor==8)
+        {
+            r.Header("侧 廊","医务室来信");
+            Label(r.page,"Letter",MarketSystem.Letter,0,50,680,200,30,UiSkin.Ink,true);
+            r.Back();
+        }
+        else r.Desk(0);
     }
+
+    void Desk(int tab)
+    {
+        for(int i=page.childCount-1;i>=0;i--)
+        {
+            var old=page.GetChild(i).gameObject;
+            old.SetActive(false);Destroy(old);
+        }
+        var gm=GameManager.Instance;
+        int floor=Spillway.Floor,phase=MarketSystem.Clinic;
+        int glue=Mathf.Max(0,MarketSystem.UnitsOf("glue"));
+        bill=new MarketPanel.Order{back="返回侧廊",refresh=()=>{if(current==this)Desk(tab);}};
+        Header("第 "+floor+" 层",tab==0?"灯下的侧廊":tab==1?"医务室":"维修队");
+        var status=Label(page,"Notice","",0,-310,724,58,22,Gold);
+        void Done(bool ok)
+        {
+            if(!ok){status.text="未能完成，物资和补给已退回";return;}
+            BattleAudio.Ensure().Play("print",.71f);
+            Desk(tab);
+        }
+        if(tab==0)
+        {
+            Row("Clinic",1,"医务室",phase==2?"已收到密封胶":floor>=6?"收购密封胶   +"+MarketSystem.Bid+" 补给":
+                phase==1?"已预约，第 6 或 7 层交货":"护士需要一份密封胶",310,()=>Desk(1));
+            Row("Workshop",2,"维修队",S.Supplied?"已送达"+Spillway.Material(S.shipment):"送一份材料，换取战斗支援",470,()=>Desk(2));
+            Back();
+            return;
+        }
+        if(tab==1)
+        {
+            if(phase==2)Label(page,"Accepted","护士收下了密封胶。",0,38,690,83,31,Foam);
+            else if(floor>=6)
+            {
+                Label(page,"Due","第 7 层截止     持有密封胶 "+glue+" 份",0,108,700,58,25,Gold);
+                Row("ClinicDeal",1,"交出 1 份密封胶","获得 "+MarketSystem.Bid+" 补给",410,()=>Done(MarketSystem.ClinicTrade())).interactable=glue>0;
+            }
+            else
+            {
+                Label(page,"Due","第 6 或 7 层交 1 份密封胶",0,140,708,58,29,UiSkin.Ink);
+                if(phase==1)Label(page,"Booked","预约成功，交货可得 "+MarketSystem.ContractPrice+" 补给",0,23,701,71,26,Foam);
+                else
+                {
+                    Row("ClinicDeal",1,"付 "+MarketSystem.SigningCost+" 补给预约","交货得 "+MarketSystem.ContractPrice+" 补给，预约费不退",395,
+                        ()=>Done(MarketSystem.ClinicTrade())).interactable=gm.currentGold>=MarketSystem.SigningCost;
+                    Label(page,"WalkIn","不预约也能交货，得 "+MarketSystem.EmergencyPrice+" 补给",0,-139,731,62,23,Stone);
+                }
+            }
+        }
+        else if(!S.Supplied)
+        {
+            Label(page,"Choose","第 7 层截止，选一项从第 8 层起生效",0,177,738,56,24,Gold);
+            int i=0;
+            foreach(string id in new[]{"glue","ore","moth"})
+            {
+                var a=MarketSystem.Find(id);
+                int units=Mathf.Max(0,a.units);
+                Row("Send_"+id,i+1,"交出 1 份"+Spillway.Material(id)+"     持有 "+units,Spillway.Support(id),320+127*i,
+                    ()=>Done(S.Deliver(a))).interactable=units>0;
+                i++;
+            }
+        }
+        else
+        {
+            Label(page,"Received",Spillway.Material(S.shipment)+"已送达",0,96,674,64,32,Foam);
+            Label(page,"Support","第 8 层起，"+Spillway.Support(S.shipment),0,3,736,55,26,Gold);
+        }
+        var back=UiSkin.CreateButton(page,"BackToHall","返回侧廊",C,C,new Vector2(-175,-397),new Vector2(274,63),23);
+        back.onClick.AddListener(()=>Desk(0));
+        var market=UiSkin.CreateButton(page,"SideMarket","股市    "+gm.currentGold+" 补给",C,C,new Vector2(175,-397),new Vector2(274,63),22);
+        market.onClick.AddListener(()=>MarketPanel.Open(transform.parent));
+    }
+
     static PumpRoom Show(Transform parent,string art,Action rebuild,bool story=false)
     {
         if(current || PauseMenu.IsOpen)return null;
@@ -113,28 +185,17 @@ public sealed class PumpRoom : MonoBehaviour
     {
         var r=Show(canvas,"records",refresh);
         if(!r)return;
-        r.Header("交 班 簿    /    "+GameManager.Instance.ClassName,"未署名的水线");
-        var p=r.page;
-        string key=S.HasKey?"已取钥匙  ·  B0"+S.keyFloor:"二、四层的职业事件或六层实验室";
-        string cargo=S.Supplied?Spillway.Material(S.shipment)+"已送达  ·  "+Spillway.Support(S.shipment):"二至七层在股市交付任意一份持仓";
-        Label(p,"Key","钥匙      "+key,0,207,732,46,23,S.HasKey?Foam:UiSkin.Ink,true);
-        Label(p,"Cargo","物资      "+cargo,0,149,732,46,23,S.Supplied?Foam:UiSkin.Ink,true);
-        Label(p,"Gate","进度      "+Hint(),0,91,732,46,23,Gold,true);
-        StoryChoice.Rule(p,40,739);
-        bool first=Spillway.Floor==1 && S.starter==0;
-        var status=Label(p,"Replace",S.starter>0?"本班已换入「"+CardLibrary.Get(Spillway.Cards[S.starter-1]).Name+"」":
-            "每种通关结局解锁一张牌。首层可替换一张普通攻击，每局一次。",0,-4,752,62,21,Stone);
-        string[] locks={"任意职业正常交班","让幼体游出泵房后通关","将泵房录音接到广播后通关"};
+        r.Header("出发前","起始牌");
+        var status=Label(r.page,"Replace","用一张牌替换普通攻击，每局一次",0,177,752,62,23,Stone);
+        int row=0;
         for(int i=0;i<3;i++)
         {
             int k=i;
-            bool known=Spillway.Known(k);
-            string title=known?Spillway.Titles[k]+"    /    "+CardLibrary.Get(Spillway.Cards[k]).Name:"尚未收录";
-            var b=r.Row("Starter"+i,i+1,title+(known && first?"    ·    换入":""),known?Spillway.Help[i]:locks[i],481+109*i,()=>{
+            if(!Spillway.Known(k))continue;
+            r.Row("Starter"+i,row+1,"换入"+CardLibrary.Get(Spillway.Cards[k]).Name,Spillway.Help[i],320+126*row++,()=>{
                 if(S.Equip(k)){BattleAudio.Ensure().Play("print",.6f);r.Exit();}
                 else status.text="未能更换，请确认有普通攻击且存档可写。";
             });
-            b.interactable=first && known;
         }
         r.Back();
     }
@@ -148,44 +209,25 @@ public sealed class PumpRoom : MonoBehaviour
         bool doctor=gm.IsDissector;
         var r=Show(canvas,doctor?"specimens":"echoes",rebuild,true);
         if(!r)return;
-        r.Header("B0"+floor+"    /    "+gm.ClassName+"专属事件",Spillway.CareerTitle);
-        bool again=floor==4 && gm.eventsSeen.Exists(id=>id.StartsWith("water_2_"));
-        Label(r.page,"Scene",again?"值班室把你上报的信封原样退回来了。里面多了一把铜钥匙，还有一张湿漉漉的发票。\n\n「开门的事，还是得麻烦您。」":doctor?
-            "玻片上的切口在起雾。你放大了十倍，发现那是一对鳃。它把一枚铜钥匙推向镜头，钥匙上刻着「零号泵房」。":
-            "雨篦子下面伸出一只手，才半个手套大。你把拖把倒过来递给它。它攀上木杆，嘴里咬着一把写有「零号泵房」的钥匙。",
+        r.Header(gm.ClassName+"专属事件",Spillway.CareerTitle);
+        Label(r.page,"Scene",doctor?
+            "玻片上的切口在起雾。你放大了十倍，发现那是一对鳃。它在玻璃上写了个歪歪扭扭的零。":
+            "雨篦子下面伸出一只手，才半个手套大。你把拖把倒过来递给它。它攀上木杆，把一枚旧螺帽塞进你掌心。",
             0,102,734,240,30,UiSkin.Ink,true).lineSpacing=13;
-        bool paid=doctor?gm.currentGold>=15:gm.currentPlayerHp>3;
-        void End(bool take)
+        void End(bool help)
         {
-            if(take)
+            if(help)
             {
-                if(doctor?gm.currentGold<15:gm.currentPlayerHp<=3)return;
-                if(doctor)gm.currentGold-=15;else gm.currentPlayerHp-=3;
-                S.keyFloor=floor;
+                gm.playerMaxHp+=12;
+                gm.currentPlayerHp+=12;
             }
-            else gm.currentGold+=25;
+            else gm.currentGold+=40;
             gm.eventsSeen.Add("water_"+floor+"_"+(doctor?"doctor":"sweeper"));
             r.Exit();
         }
-        var accept=r.Row("TakeKey",1,again?(doctor?"付清发票，取走钥匙":"扳开卡住的信箱，取走钥匙"):doctor?"买一袋盐水，把它放回来":"伸手掰开生锈的雨篦子",
-            (doctor?"支付 15 补给点":"失去 3 生命")+"    /    获得泵房钥匙"+(paid?"":"    ·    不足"),492,()=>End(true));
-        accept.interactable=paid;
-        if(doctor)
-        {
-            var market=UiSkin.CreateButton(r.page,"KeyMarket","股市   M",C,C,new Vector2(268,-403),new Vector2(203,55),22);
-            market.onClick.AddListener(()=>MarketPanel.Open(canvas));
-            var hint=accept.transform.Find("Hint").GetComponent<TextMeshProUGUI>();
-            r.bill=new MarketPanel.Order{back="返回事件",name="泵房钥匙",price=15,refresh=()=>{
-                if(!r)return;
-                accept.interactable=gm.currentGold>=15;
-                hint.text="支付 15 补给点    /    获得泵房钥匙    ·    "+(accept.interactable?"现有 "+gm.currentGold+" 点":"还差 "+(15-gm.currentGold)+" 点");
-            }};
-            r.bill.refresh();
-        }
-        r.Row("SellLead",2,again?"把钥匙卖给收废料的人":doctor?"把照片交给档案室":"把线索报给值班室","补给点 +25    /    暂不取钥匙",611,()=>End(false));
-        Label(r.page,"Clue","铜牌背面刻着一行小字。\n「七层离开前，去股市给维修队送一份货。」",0,-347,735,103,23,Gold,true);
+        r.Row("Rescue",1,doctor?"把它送回水槽":"掀起雨篦子，拉它上来","生命与上限 +12",492,()=>End(true));
+        r.Row("SellLead",2,doctor?"把照片交给档案室":"把线索报给值班室","补给点 +40",611,()=>End(false));
     }
-
 
     readonly ValveFace[] valves=new ValveFace[6];
     TextMeshProUGUI flow;
@@ -195,7 +237,7 @@ public sealed class PumpRoom : MonoBehaviour
         if(Spillway.Floor!=8 || !S.Door)return;
         var r=Show(canvas,"clockwork",rebuild);
         if(!r)return;
-        r.Header("隐藏支线    /    B08","零号泵房");
+        r.Header("侧 门","零号泵房");
         S.Prime(MapManager.Instance.mapSeed);
         r.Back();
         r.Board();

@@ -49,7 +49,9 @@ public static class SceneBackdrop
         if (sceneName == "BattleScene" || sceneName == "RewardScene") path = Facility.BattleArt();
         if (sceneName == "FailScene" || sceneName == "EndingScene")
             path = GameManager.Instance != null && GameManager.Instance.runWon ? (Spillway.Run.outcome==2?"Art/shift_records":"Art/shift_dawn") : "Art/shift_absence";
-        Sprite sprite = LoadSprite(path);
+        if (sceneName == "MapScene" && LongShift.Active)
+            path = Regions.Path(MapManager.Instance.VisitedDepth + 1);
+        Sprite sprite = Regions.Load(path) ?? LoadSprite(path);
         if (sprite == null)
         {
             Debug.LogWarning("【背景】找不到 " + path + "，检查 Assets/Resources/Art 下的贴图");
@@ -77,8 +79,7 @@ public static class SceneBackdrop
         if (sceneName == "CampfireScene" || sceneName == "ShopScene" || sceneName == "RewardScene")
             LivingLayer.Add(rt, path);
         HidePlaceholderBlocks(canvas.transform);
-        if (sceneName == "MapScene") LayeredScenery.Attach(img,false);
-        else if (sceneName != "MainMenu") go.AddComponent<FullBleedImage>();
+        if (sceneName != "MapScene" && sceneName != "MainMenu") go.AddComponent<FullBleedImage>();
     }
 
     private static Sprite LoadSprite(string path)

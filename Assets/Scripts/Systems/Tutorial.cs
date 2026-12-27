@@ -35,8 +35,24 @@ public static class Tutorial
     /// <summary>正在教学小关。BattleSystem 用它把牌库/敌人/收尾整条换掉。</summary>
     public static bool Active;
 
-    /// <summary>这次运行里已经把教学关打通了。打通之后重开一局不再演序章、不再进教学。</summary>
-    public static bool Done;
+    // Keep an explicit skip separate from completing the lesson.
+    const string SkipKey = "Shift.SkipTutorial";
+    public static bool Skipped => UnityEngine.PlayerPrefs.GetInt(SkipKey, 0) != 0;
+
+    public static void Skip()
+    {
+        Active = false;
+        StorySeen = true;
+        Step = StepWatchFirst;
+        UnityEngine.PlayerPrefs.SetInt(SkipKey, 1);
+        UnityEngine.PlayerPrefs.Save();
+    }
+
+    /// <summary>只有实际打通教学才会记为完成。</summary>
+    public static bool Done {
+        get=>UnityEngine.PlayerPrefs.GetInt("Shift.TutorialPassed",0)==1;
+        set {UnityEngine.PlayerPrefs.SetInt("Shift.TutorialPassed",value?1:0); UnityEngine.PlayerPrefs.Save();}
+    }
 
     /// <summary>教学关的步骤，见下面的常量。</summary>
     public static int Step;
@@ -62,11 +78,11 @@ public static class Tutorial
 
     /// <summary>
     /// 点主菜单"开始新的一局"时调用。
-    /// 教学只演一次：打通过了就把序章标成看过，直接开局；没打通就再来一遍。
+    /// 上次已跳过或完成时，默认直达地图。仍可在选人页切回教学。
     /// </summary>
     public static void ResetForNewGame()
     {
-        StorySeen = Done;
+        StorySeen = (Done || Skipped) && !UnityEngine.Input.GetKey(UnityEngine.KeyCode.LeftShift) && !UnityEngine.Input.GetKey(UnityEngine.KeyCode.RightShift);
         Active = false;
         Step = StepWatchFirst;
     }

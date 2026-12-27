@@ -51,7 +51,7 @@ public sealed class WatchFace : MaskableGraphic
         left=ticks;
         hits=n;
         threat=kind;
-        broken=kind==Threat.Bell && n==2 || kind==Threat.Frost && n>0;
+        broken=(kind==Threat.Bell || kind==Threat.Gate) && move!=null && !move.Armor;
         SetVerticesDirty();
     }
 

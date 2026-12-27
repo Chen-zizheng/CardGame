@@ -85,6 +85,7 @@ public class PauseMenu : MonoBehaviour
         if (MarketPanel.Dismiss()) return;
         if (isOpen && display && display.Revert()) return;
         if (isOpen) { Close(true); return; }
+        if (RelicDraft.CloseCase()) return;
         if (DeckLedger.Dismiss()) return;
         if (CampfireController.Dismiss()) return;
         if (NightCounter.Dismiss()) return;

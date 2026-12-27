@@ -435,7 +435,8 @@ public static class CharacterSelectLayout
 
         BuildNameGlow(go.transform);
         BuildBio(go.transform, data);
-        BuildInstinct(go.transform, data);
+        var retired=go.transform.Find("InstinctPlate");
+        if(retired)retired.gameObject.SetActive(false);
         BuildHover(go, btn, data);
         CardMotes.Attach(go.GetComponent<RectTransform>(), CardW, CardH);
     }
@@ -640,105 +641,6 @@ public static class CharacterSelectLayout
         Transform plate = card.Find("TextPlate");
         int index = plate != null ? plate.GetSiblingIndex() + 1 : 0;
         glow.SetSiblingIndex(Mathf.Clamp(index, 0, card.childCount - 1));
-    }
-
-    /// <summary>
-    /// 「初始本能」：这一局的角色从出生就带的一条本能。
-    /// 放在卡上是因为它是角色身份的一部分（清道夫铁壁 / 解剖师轻装），
-    /// 玩家选人时就该知道"我拿这个人起手是什么手感"，而不是进战斗才发现多了一条图标。
-    /// </summary>
-    private static void BuildInstinct(Transform card, CharacterData data)
-    {
-        if (data == null) return;
-
-        int owner = data.passiveSkill == PassiveSkillType.Dissector_Tempo
-            ? TalentLibrary.Dissector : TalentLibrary.Sweeper;
-        TalentDef starter = TalentLibrary.StarterFor(owner);
-
-        Transform plate = card.Find("InstinctPlate");
-        if (plate == null)
-        {
-            GameObject obj = new GameObject("InstinctPlate", typeof(RectTransform), typeof(Image));
-            obj.transform.SetParent(card, false);
-            plate = obj.transform;
-        }
-
-        RectTransform rt = plate.GetComponent<RectTransform>();
-        rt.anchorMin = new Vector2(0.5f, 0f);
-        rt.anchorMax = new Vector2(0.5f, 0f);
-        rt.pivot = new Vector2(0.5f, 0f);
-        rt.sizeDelta = new Vector2(CardW - 40f, 54f);
-        rt.anchoredPosition = new Vector2(0f, 14f);
-
-        Image img = plate.GetComponent<Image>();
-        if (img != null)
-        {
-            UiSkin.Frame(img, new Color(0.062f, 0.062f, 0.092f, 0.92f),
-                new Color(Mint.r, Mint.g, Mint.b, 0.16f), 1, 12);
-            img.raycastTarget = false;
-        }
-
-        // 图标
-        Transform iconT = plate.Find("Icon");
-        if (iconT == null)
-        {
-            GameObject obj = new GameObject("Icon", typeof(RectTransform), typeof(Image));
-            obj.transform.SetParent(plate, false);
-            iconT = obj.transform;
-        }
-        RectTransform irt = iconT.GetComponent<RectTransform>();
-        irt.anchorMin = new Vector2(0f, 0.5f);
-        irt.anchorMax = new Vector2(0f, 0.5f);
-        irt.pivot = new Vector2(0f, 0.5f);
-        irt.sizeDelta = new Vector2(34f, 34f);
-        irt.anchoredPosition = new Vector2(12f, 0f);
-        Image icon = iconT.GetComponent<Image>();
-        if (icon != null)
-        {
-            icon.raycastTarget = false;
-            icon.preserveAspect = true;
-            icon.sprite = starter != null ? UiSkin.LoadSprite("Art/Talents/" + starter.Icon) : null;
-            icon.color = icon.sprite != null ? Color.white : new Color(1f, 1f, 1f, 0f);
-        }
-
-        // 标签
-        Transform kick = plate.Find("Kicker");
-        if (kick == null)
-        {
-            TextMeshProUGUI created = UiSkin.CreateText(plate, "Kicker", "初始本能",
-                new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(56f, -7f),
-                new Vector2(140f, 14f), 10.5f, new Color(Mint.r, Mint.g, Mint.b, 0.62f),
-                TextAlignmentOptions.TopLeft);
-            created.characterSpacing = 5f;
-            kick = created.transform;
-        }
-
-        Transform iname = plate.Find("InstinctName");
-        if (iname == null)
-        {
-            iname = UiSkin.CreateText(plate, "InstinctName", "", new Vector2(0f, 1f),
-                new Vector2(0f, 1f), new Vector2(56f, -21f), new Vector2(360f, 20f), 15f, Ink,
-                TextAlignmentOptions.TopLeft).transform;
-        }
-        TextMeshProUGUI nameText = iname.GetComponent<TextMeshProUGUI>();
-        if (nameText != null) nameText.text = starter != null ? starter.Name : "无";
-
-        Transform idesc = plate.Find("InstinctDesc");
-        if (idesc == null)
-        {
-            idesc = UiSkin.CreateText(plate, "InstinctDesc", "", new Vector2(0f, 1f),
-                new Vector2(0f, 1f), new Vector2(56f, -41f), new Vector2(388f, 14f), 11f,
-                new Color(Dim.r, Dim.g, Dim.b, 0.9f), TextAlignmentOptions.TopLeft).transform;
-        }
-        TextMeshProUGUI descText = idesc.GetComponent<TextMeshProUGUI>();
-        if (descText != null)
-        {
-            descText.text = starter != null ? starter.Desc.Replace("，", " · ") : "";
-            descText.enableWordWrapping = false;
-            descText.overflowMode = TextOverflowModes.Ellipsis;
-        }
-
-        plate.SetAsLastSibling();
     }
 
     /// <summary>

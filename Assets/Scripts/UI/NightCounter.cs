@@ -21,7 +21,30 @@ public sealed class NightCounter : MonoBehaviour
     GameManager gm;
     CounterStock stock;
     Item chosen;
-    TextMeshProUGUI wallet,health,heading,detail,due;
+    readonly List<Button> swapKeys=new List<Button>();
+    void RefreshSwaps()
+    {
+        if(!stock.vending || !LongShift.Active)return;
+        if(chosen!=null && chosen.Exchange)
+        {
+            chosen=null;
+            heading.text="本层限选一件";
+            detail.text="";
+            due.text="可用补给点  "+gm.currentGold;
+        }
+        foreach(var old in swapKeys){old.gameObject.SetActive(false);Destroy(old.gameObject);}
+        swapKeys.Clear();
+        stock.ListSwaps();
+        for(int i=0;i<stock.swaps.Count;i++)
+        {
+            var it=stock.swaps[i];
+            var key=Key(page,"Swap_"+it.asset,"",(i-(stock.swaps.Count-1)*.5f)*366,323,342,58,21);
+            key.onClick.AddListener(()=>Select(it));
+            swapKeys.Add(key);
+        }
+    }
+    Pocket balance;
+    TextMeshProUGUI heading,detail,due;
     Button buy;
     bool leaving;
 
@@ -35,7 +58,7 @@ public sealed class NightCounter : MonoBehaviour
                 new Vector2(-394,-44),new Vector2(158,52),22);
             BrassPlate.Fit(key,new Color32(24,60,59,255),Gold);
             key.onClick.AddListener(()=>{
-                if(!CounterStock.Available || active || PauseMenu.IsOpen || DeckLedger.IsOpen || canvas.Find("TalentChoice"))return;
+                if(!CounterStock.Available || active || PauseMenu.IsOpen || DeckLedger.IsOpen || canvas.Find("RelicChoice"))return;
                 Show(canvas,null);
             });
         }
@@ -67,7 +90,7 @@ public sealed class NightCounter : MonoBehaviour
         if(!room)
         {
             var backdrop=UiSkin.CreatePanel(bg.transform,"Lift",Color.white);
-            backdrop.sprite=UiSkin.LoadSprite("Art/shift_shaft");
+            backdrop.sprite=LongShift.Active ? Regions.Hall(Regions.Current) : UiSkin.LoadSprite("Art/shift_shaft");
             backdrop.gameObject.AddComponent<FullBleedImage>();
             UiSkin.CreatePanel(bg.transform,"Shade",new Color(.01f,.04f,.05f,.38f));
         }
@@ -114,9 +137,7 @@ public sealed class NightCounter : MonoBehaviour
     {
         var p=Box(page,"Purse",x,y,541,89);
         InstrumentFace.Add(p,InstrumentFace.Style.Readout,Green);
-        wallet=Label(p,"Wallet","",-121,1,242,48,27,Gold);
-        Plate(p,"Divide",9,0,1,42,Brass);
-        health=Label(p,"Vital","",129,1,222,48,24,Green);
+        balance=new Pocket(p,0,0,1.15f,false);
     }
 
     void Shop()
@@ -152,7 +173,7 @@ public sealed class NightCounter : MonoBehaviour
                 float x=(stock.items.FindAll(v=>v.relic!=null).Count==1)?0:(relic==0?-224:224);
                 var b=Ticket(shelf,it,"Relic"+relic,x,-243,429,137);
                 var icon=Plate(b.transform,"Icon",-154,0,83,83,Color.white);
-                icon.sprite=UiSkin.LoadSprite("Art/Relics/"+it.relic.Id);
+                icon.sprite=RelicDraft.Art(it.relic.Id);
                 icon.preserveAspect=true;
                 Label(b.transform,"RelicName",it.Name,37,29,260,43,26,UiSkin.Ink);
                 var tag=b.GetComponentInChildren<TextMeshProUGUI>();
@@ -161,7 +182,7 @@ public sealed class NightCounter : MonoBehaviour
             }
             else Ticket(shelf,it,"Drink",32,-414,293,62);
         }
-        if(relic==0)Label(shelf,"NoRelics","本班遗物已收齐",0,-245,680,68,24,Green);
+        if(relic==0)Label(shelf,"NoRelics","暂无适用遗物",0,-245,680,68,24,Green);
         Beam(shelf,-55,920);
         Beam(shelf,-335,920);
         Receipt(-505,-303,598,320);
@@ -183,9 +204,10 @@ public sealed class NightCounter : MonoBehaviour
     {
         var housing=Box(page,"Dispenser",0,0,1218,978);
         InstrumentFace.Add(housing,InstrumentFace.Style.Readout,Gold);
-        Label(page,"Machine","B"+stock.floor.ToString("00")+"    /    夜班补给机",-289,419,517,60,37,Gold,TextAlignmentOptions.Left);
+        Label(page,"Machine","夜班补给机",-289,419,517,60,37,Gold,TextAlignmentOptions.Left);
         Balance(283,415);
-        Label(page,"Policy","本层限选一件    ·    "+Quote(),0,322,1098,48,23,Green);
+        if(LongShift.Active)RefreshSwaps();
+        else Label(page,"Policy","本层限选一件    ·    "+Quote(),0,322,1098,48,23,Green);
         Beam(page,280,1120);
         int i=0;
         foreach(Item it in stock.items)
@@ -207,7 +229,7 @@ public sealed class NightCounter : MonoBehaviour
                 var obj=Plate(box.transform,"Item",0,74,160,152,Color.white);
                 if(it.relic!=null)
                 {
-                    obj.sprite=UiSkin.LoadSprite("Art/Relics/"+it.relic.Id);
+                    obj.sprite=RelicDraft.Art(it.relic.Id);
                     obj.preserveAspect=true;
                 }
                 else
@@ -247,6 +269,8 @@ public sealed class NightCounter : MonoBehaviour
     void Card(Transform p,Item it,float x,float y,float scale,int index)
     {
         var c=FiledCard.Add(p,DeckNotes.Resolve(it.card),scale);
+        if(it.card!=null && DeckNotes.Resolve(it.card).HitsPerTick>0)
+            c.PreviewReward(DeckNotes.Resolve(it.card),gm.style==Discipline.Chain);
         c.name="Stock"+index;
         c.Face.anchoredPosition=new Vector2(x,y);
         c.Button.onClick.AddListener(()=>Select(it));
@@ -286,14 +310,22 @@ public sealed class NightCounter : MonoBehaviour
         }
         UiSkin.StyleButton(buy,23,Gold,Gold,Ink);
         buy.onClick.AddListener(Buy);
-        heading.text=stock.vending?"本层还可取货一次":"「还没到打烊的时候。」";
-        detail.text=stock.vending?"点选货格查看效果。离开后仍可回来，进入房间后换层。":"看中什么点一下，我把价钱算给你。\n遗物也可以先看，再决定要不要带走。";
+        heading.text=stock.vending?"本层限选一件":"「还没到打烊的时候。」";
+        detail.text=stock.vending?LongShift.Active?"上排用一份持仓兑换，下排用补给点购买。":"点选货格查看效果。":"看中什么点一下，我把价钱算给你。\n遗物也可以先看，再决定要不要带走。";
         due.text="可用补给点  "+gm.currentGold;
     }
 
     public static void RefreshMethod()
     {
-        if(active && active.chosen!=null)active.Select(active.chosen);
+        if(!active)return;
+        active.RefreshSwaps();
+        foreach(var pair in active.faces)
+        {
+            var def=DeckNotes.Resolve(pair.Key.card);
+            if(def.HitsPerTick>0)pair.Value.PreviewReward(def,active.gm.style==Discipline.Chain);
+        }
+        if(active.chosen!=null)active.Select(active.chosen,true);
+        else active.Refresh();
     }
 
     public static MarketPanel.Order CurrentBill()
@@ -304,7 +336,7 @@ public sealed class NightCounter : MonoBehaviour
         return new MarketPanel.Order
         {
             back=owner.stock.vending?"返回补给机":"返回商店",
-            name=it?.Name,
+            name=it!=null && it.Exchange?null:it?.Name,
             price=it?.price??0,
             refresh=()=>{
                 if(!owner)return;
@@ -313,37 +345,35 @@ public sealed class NightCounter : MonoBehaviour
             }
         };
     }
-    bool RaiseCash=>chosen!=null && !stock.Closed && !chosen.sold &&
+    bool RaiseCash=>chosen!=null && !chosen.Exchange && !stock.Closed && !chosen.sold &&
         (chosen.heal<=0 || stock.Recovery(chosen)>0) && gm.currentGold<chosen.price && MarketPanel.LiquidCash>0;
 
     void Select(Item item,bool refresh=false)
     {
         if(stock.Closed || leaving || !refresh && (DeckLedger.IsOpen || PauseMenu.IsOpen) || item.sold)return;
         chosen=item;
-        heading.text=item.Name;
+        heading.text=item.Exchange?MarketSystem.Find(item.asset).name+" ×1    →    "+(item.heal>0?"加量热饮":item.Name):item.Name;
         if(item.card!=null)
         {
             var def=DeckNotes.Resolve(item.card);
-            detail.text=CardLibrary.Describe(def)+"\n"+DeckNotes.Link(gm,def);
+            CardTerms.Set(detail,DeckNotes.Describe(gm,def,true));
         }
         else if(item.relic!=null)
         {
-            var method=StyleDef.Get(gm.style);
-            detail.text=item.relic.Desc+"\n"+(method!=null && method.Relic==item.relic.Id?
-                method.Name+" · "+method.Linked:item.relic.Note);
+            CardTerms.Set(detail,item.relic.Desc);
         }
         else detail.text="回复 "+stock.Recovery(item)+" 点生命  ·  "+gm.currentPlayerHp+" → "+(gm.currentPlayerHp+stock.Recovery(item))+
             (stock.vending?"\n取走热饮后，本层其余货格将关闭。":"\n每次到访限购一杯");
         string issue=stock.Problem(item);
         due.color=issue==null?Green:Rust;
         due.text=issue??("支付 "+item.price+" 点    ·    余 "+(gm.currentGold-item.price)+" 点");
+        if(item.Exchange && issue==null)due.text="消耗 1 份，现价 "+MarketSystem.Find(item.asset).price+" 点";
         Refresh();
     }
 
     void Refresh()
     {
-        wallet.text="补给点  "+gm.currentGold;
-        health.text="生命  "+gm.currentPlayerHp+" / "+gm.playerMaxHp;
+        balance?.Sync(gm);
         foreach(var pair in tickets)
         {
             var it=pair.Key;
@@ -363,9 +393,28 @@ public sealed class NightCounter : MonoBehaviour
                 c.GetComponent<CanvasGroup>().alpha=taken?.34f:1;
             }
         }
+        for(int i=0;i<swapKeys.Count;i++)
+        {
+            var it=stock.swaps[i];
+            var a=MarketSystem.Find(it.asset);
+            bool owned=it.relic!=null && gm.HasRelic(it.relic.Id);
+            var button=swapKeys[i];
+            button.interactable=!stock.Closed && !owned;
+            var text=button.GetComponentInChildren<TextMeshProUGUI>();
+            text.text=a.name+"  →  "+(it.heal>0?"生命 +32":it.Name)+(owned?"  已有":"");
+            text.color=chosen==it?Gold:a.units>0?Green:Grey;
+        }
         bool raise=RaiseCash;
         buy.interactable=raise || chosen!=null && stock.Problem(chosen)==null;
         if(raise)due.text="还差 "+(chosen.price-gm.currentGold)+" 点    ·    持仓可卖 "+MarketPanel.LiquidCash+" 点";
+        if(chosen!=null && chosen.Exchange && !stock.Closed)
+        {
+            bool missing=MarketSystem.UnitsOf(chosen.asset)<1 &&
+                (chosen.heal==0 || stock.Recovery(chosen)>0) && MarketSystem.Layer<MarketSystem.LastFloor;
+            buy.interactable=missing || stock.Problem(chosen)==null;
+            buy.GetComponentInChildren<TextMeshProUGUI>().text=missing?"前往股市":"确认兑换";
+            return;
+        }
         buy.GetComponentInChildren<TextMeshProUGUI>().text=stock.Closed?"本层已取货":
             chosen==null?"请先选商品":raise?"去股市变现":"确认购买    "+chosen.price+" 点";
     }
@@ -373,7 +422,11 @@ public sealed class NightCounter : MonoBehaviour
     void Buy()
     {
         if(chosen==null || leaving || DeckLedger.IsOpen || PauseMenu.IsOpen)return;
-        if(RaiseCash){MarketPanel.Open(canvas);return;}
+        if(RaiseCash || chosen.Exchange && MarketSystem.UnitsOf(chosen.asset)<1)
+        {
+            MarketPanel.Open(canvas,chosen.asset);
+            return;
+        }
         var item=chosen;
         chosen=null;
         bool ok=stock.Buy(item,out string message);

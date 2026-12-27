@@ -11,6 +11,8 @@ public class CharacterSelectController : MonoBehaviour
     [Header("选完角色后去哪个场景？")]
     public string nextSceneName = "MapScene"; // 默认去大地图
 
+    private bool skipLesson;
+
     private void Start()
     {
         // 版式写在 UiLayout.cs 里（坐标从代码来，场景里那块灰板只当按钮用）
@@ -18,6 +20,27 @@ public class CharacterSelectController : MonoBehaviour
         CharacterSelectLayoutV2.Apply(warriorData, rangerData);
         Canvas canvas = Object.FindObjectOfType<Canvas>();
         if (canvas == null) return;
+        // Choosing a mode is local until the player confirms a new run.
+        var corner = new Vector2(0f, 1f);
+        var size = new Vector2(204f, 60f);
+        var teach = UiSkin.CreateButton(canvas.transform, "PlayLesson", "新手教程", corner, corner,
+            new Vector2(120f, -778f), size, 22f);
+        var skip = UiSkin.CreateButton(canvas.transform, "SkipLesson", "跳过教程", corner, corner,
+            new Vector2(337f, -778f), size, 22f);
+        void Choose(bool direct)
+        {
+            skipLesson = direct;
+            Color gold = new Color32(239, 195, 123, 255);
+            Color dark = new Color32(10, 31, 35, 255);
+            UiSkin.StyleButton(teach, 22, direct ? dark : gold, direct ? UiSkin.Mint : gold,
+                direct ? UiSkin.Ink : dark);
+            UiSkin.StyleButton(skip, 22, direct ? gold : dark, direct ? gold : UiSkin.Mint,
+                direct ? dark : UiSkin.Ink);
+        }
+        teach.onClick.AddListener(() => Choose(false));
+        skip.onClick.AddListener(() => Choose(true));
+        Choose(Tutorial.StorySeen);
+
         Vector2 left = new Vector2(0f, 0f);
         var back = UiSkin.CreateButton(canvas.transform, "BackToMenu", "返回主菜单", left, left,
             new Vector2(118f, 88f), new Vector2(220f, 52f), 21f);
@@ -63,9 +86,7 @@ public class CharacterSelectController : MonoBehaviour
             // 1. 让 GameManager 吞下这个角色的所有专属数据！
             GameManager.Instance.StartNewRun(selectedData);
 
-            // 2. 第一次开局：先在这个界面上盖一层序章，演完再进教学小关。
-            //    台词在 Resources/Story/prologue.txt；教学打通过之后（Tutorial.Done）就不再演。
-            if (!Tutorial.StorySeen)
+            if (!skipLesson)
             {
                 Canvas canvas = GetComponentInParent<Canvas>();
                 if (canvas == null) canvas = Object.FindObjectOfType<Canvas>();
@@ -78,7 +99,7 @@ public class CharacterSelectController : MonoBehaviour
                 return;
             }
 
-            // 3. 看过序章了：直接切场景，正式开始肉鸽之旅。
+            Tutorial.Skip();
             SceneManager.LoadScene(nextSceneName);
         }
         else

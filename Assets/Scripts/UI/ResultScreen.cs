@@ -1,4 +1,5 @@
 using CardCombat;
+using static SalvageLayout;
 using DG.Tweening;
 using TMPro;
 using UnityEngine;
@@ -70,7 +71,8 @@ public static class ResultScreen
 
         CanvasGroup group = root.AddComponent<CanvasGroup>();
         group.alpha = 0f;
-        group.DOFade(1f, 0.45f).SetUpdate(true);
+        if(won && LivingLayer.Enabled) CurtainCall(canvas,group,gm.water.outcome,gm.totalStageCount);
+        else group.DOFade(1f, 0.45f).SetUpdate(true);
 
         // 交班记录贴在右侧，给天台和传真机留出画面。
         rrt.anchorMin = rrt.anchorMax = new Vector2(.5f,.5f);
@@ -111,7 +113,6 @@ public static class ResultScreen
         // 两列：左边是"走到哪、剩下什么"，右边是"这一局你干了什么"。
         // 单列五行的时候，出牌数/伤害这些最该被看见的数根本没地方放。
         int relics = gm != null && gm.relics != null ? gm.relics.Count : 0;
-        int talents = gm != null && gm.talents != null ? gm.talents.Count : 0;
         int events = gm != null && gm.eventsSeen != null ? gm.eventsSeen.Count : 0;
         int played = gm != null ? gm.statCardsPlayed : 0;
         int dealt = gm != null ? gm.statDamageDealt : 0;
@@ -140,7 +141,7 @@ public static class ResultScreen
         AddRow(root.transform, "卸力", stops + " 次", 187f, y);
 
         UiSkin.CreateText(root.transform, "Loadout",
-            "遗物 " + relics + " 件 · 本能 " + talents + " 条 · 事件 " + events + " 个",
+            "遗物 " + relics + " 件 · 事件 " + events + " 个",
             new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -176f), new Vector2(1000f, 26f),
             19f, new Color(Dim.r, Dim.g, Dim.b, 0.80f));
 
@@ -181,6 +182,94 @@ public static class ResultScreen
     }
 
     /// <summary>一行"标签 值"，cx 是这一列的中缝（左列 -330 / 右列 +330）。</summary>
+    private static void CurtainCall(Transform canvas,CanvasGroup report,int route,int floor)
+    {
+        report.interactable=report.blocksRaycasts=false;
+        var veil=UiSkin.CreatePanel(canvas,"LastLift",Color.clear);
+        veil.raycastTarget=true;
+        var sky=UiSkin.CreatePanel(veil.transform,"Beyond",Color.white);
+        sky.sprite=UiSkin.LoadSprite(route==2?"Art/shift_records":"Art/shift_dawn");
+        sky.gameObject.AddComponent<FullBleedImage>();
+        if(route!=2)ShiftRain.Attach(sky.rectTransform,route==1?230:105);
+        var stage=Surface(veil.transform,"Lift");
+        var shade=Plate(stage,"Dusk",0,0,5000,3000,new Color(.012f,.04f,.05f,.58f));
+        var doors=Box(stage,"Doors",0,0,1920,1080);
+        var steel=new Color32(11,31,37,255);
+        var brass=new Color32(192,147,84,255);
+        var seq=DOTween.Sequence().SetUpdate(true).SetLink(veil.gameObject);
+        for(int side=-1;side<=1;side+=2)
+        {
+            var door=Plate(doors,"Gate",side*1300,0,2600,3200,steel);
+            for(int j=0;j<6;j++)
+                Plate(door.transform,"Rib",side*(-1290+j*15),0,j==1?5:1,2600,j%2==0?brass:new Color32(49,82,86,255));
+            for(int j=0;j<5;j++){
+                var slat=Plate(door.transform,"Slot",side*(-805),-96+j*48,330,12,new Color32(4,17,20,255));
+                UiSkin.Frame(slat,steel,new Color32(51,79,80,255),1,4);
+            }
+            seq.Insert(8.5f,door.rectTransform.DOAnchorPosX(side*3400,3.8f).SetEase(Ease.InOutCubic));
+        }
+        var meter=Plate(doors,"Meter",0,81,470,515,new Color32(7,22,26,255));
+        UiSkin.Frame(meter,new Color32(7,22,26,255),brass,3,18);
+        var clock=Box(meter.transform,"Dial",0,23,350,350);
+        for(int j=0;j<60;j++){
+            float a=j*Mathf.PI/30;
+            var tick=Plate(clock,"Tick",Mathf.Sin(a)*156,Mathf.Cos(a)*156,j%5==0?4:2,j%5==0?21:8,j%5==0?Gold:brass);
+            tick.rectTransform.localRotation=Quaternion.Euler(0,0,-6*j);
+        }
+        var hand=Box(clock,"Spindle",0,0,1,1);
+        Plate(hand,"Needle",0,66,4,139,Green);
+        UiSkin.Circle(Plate(hand,"Pin",0,0,18,18,Gold),Gold);
+        Label(meter.transform,"Caption","夜  班    /    2 1 1 4   天",0,212,420,48,20,Gold);
+        var number=Label(meter.transform,"Floor","第 "+floor+" 层",0,-190,370,75,47,Green);
+        seq.Insert(0,hand.DOLocalRotate(new Vector3(0,0,-360),7.8f,RotateMode.FastBeyond360).SetEase(Ease.InOutSine));
+        int last=floor;
+        seq.Insert(2,DOVirtual.Float(floor,0,5.75f,v=>{
+            int f=Mathf.CeilToInt(v);
+            if(last==f)return;
+            last=f;number.text=f==0?"天  台":"第 "+f+" 层";
+            if(f%4==0)BattleAudio.Ensure().Play("dial_Tick",.44f);
+        }).SetEase(Ease.InOutSine));
+        seq.Insert(7.85f,meter.DOFade(0,.5f));
+        seq.Insert(7.7f,meter.gameObject.AddComponent<CanvasGroup>().DOFade(0,.7f));
+        seq.InsertCallback(8.65f,()=>BattleAudio.Ensure().Play("door",.6f));
+        seq.Insert(9.4f,shade.DOFade(0,4.2f));
+        if(route==2){
+            for(int j=0;j<33;j++){
+                var wave=Plate(stage,"Voice",(j-16)*13,-197,5,6,Green);
+                seq.Insert(12+j*.026f,wave.rectTransform.DOSizeDelta(new Vector2(5,20+(j*47%96)),.3f).SetLoops(12,LoopType.Yoyo));
+                seq.Insert(16.6f,wave.DOFade(0,.7f));
+            }
+        }else if(route==1){
+            for(int j=0;j<22;j++){
+                var lamp=Plate(stage,"Drift",-560+(j*73)%990,-730,6+j%7,6+j%7,Gold);
+                UiSkin.Circle(lamp,Gold);
+                seq.Insert(10+j*.22f,lamp.rectTransform.DOAnchorPos(new Vector2(-820+(j*83)%1230,860),6.5f).SetEase(Ease.InSine));
+            }
+        }
+        void Say(float at,string line,float length){
+            var band=Plate(stage,"Intertitle",0,-333,1020,102,new Color32(3,17,20,208));
+            var cg=band.gameObject.AddComponent<CanvasGroup>();cg.alpha=0;
+            Rail(band.transform,0,49,864,brass);
+            Label(band.transform,"Line",line,0,-1,970,80,31,Ink);
+            seq.Insert(at,cg.DOFade(1,.6f));
+            seq.Insert(at+length,cg.DOFade(0,.68f));
+        }
+        Say(.3f,"「替我看十分钟就好。」",3f);
+        Say(4.4f,"电梯一直向上。最后一次报层，没人说话。",3f);
+        Say(11.5f,route==2?"广播接通了。远处传来第一个名字。":route==1?"雨水灌进管道，第一群幼体游出了井口。":"「原来你说的雨，就是这个声音。」",4.4f);
+        Say(17.2f,Spillway.Run.Epilogue,4.6f);
+        var skip=Key(stage,"SkipLift","跳过演出",693,417,185,54,21);
+        void Finish(){
+            if(!veil)return;
+            veil.gameObject.SetActive(false);
+            Object.Destroy(veil.gameObject);
+            report.interactable=report.blocksRaycasts=true;
+            report.DOFade(1,.65f).SetUpdate(true).SetLink(report.gameObject);
+        }
+        skip.onClick.AddListener(()=>{seq.Kill();Finish();});
+        seq.OnComplete(Finish);
+    }
+
     private static void AddRow(Transform parent, string label, string value, float cx, float y)
     {
         UiSkin.CreateText(parent, "Row_" + label, label,

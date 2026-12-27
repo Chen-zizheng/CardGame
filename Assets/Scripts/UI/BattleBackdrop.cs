@@ -35,7 +35,7 @@ public static class BattleBackdrop
             LivingLayer.Add(scene.transform, SpritePath);
             return scene;
         }
-        Sprite sprite = Resources.Load<Sprite>(SpritePath);
+        Sprite sprite = Regions.Load(SpritePath) ?? Resources.Load<Sprite>(SpritePath);
         if (sprite == null)
         {
             Debug.LogWarning("【BattleBackdrop】缺少 Resources/" + SpritePath + ".png，背景层跳过");

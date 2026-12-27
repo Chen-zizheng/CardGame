@@ -1,7 +1,7 @@
 using System;
 
 // 表芯、警示和时间牌使用不同的泛音和包络。无资源依赖，首次使用时生成一次。
-public enum WatchCue { Tick, Tock, Alert, Parry, Freeze, Rewind, Copy, Surge, Opening, Toll }
+public enum WatchCue { Tick, Tock, Alert, Parry, Freeze, Rewind, Copy, Surge, Opening, Toll, Ratchet, Press, Cast }
 
 public static class WatchChime
 {
@@ -41,6 +41,22 @@ public static class WatchChime
                         +.46*Bell(t-.31,146.83,1.85)+.32*Bell(t-.315,220.3,2.1)
                         +.21*Bell(t-.316,431.3,2.7)+.15*Bell(t-.32,813.6,3.8)
                         +.09*grit*Math.Exp(-55*Math.Abs(t-.31));
+                    break;
+                // Hydraulic ram: pressure release, piston impact, then two loose steel plates.
+                case WatchCue.Press:
+                    double thump=Sin(51*t+3.1*(1-Math.Exp(-57*t)));
+                    sample=.94*thump*Math.Exp(-7*t)+n*.73*Math.Exp(-23*t)
+                        +.6*Bell(t-.014,157,12)+.43*Bell(t-.043,321,7)
+                        +.24*Bell(t-.101,716,8)+grit*.12*Math.Exp(-5*t);
+                    break;
+                case WatchCue.Ratchet:
+                    double pull=Math.Max(0,1-t/.32);
+                    sample=.3*Sin(65*t+420*t*t)*pull+.28*grit*pull*(.4+.6*Sin(18*t+32*t*t))
+                        +.54*Bell(t-.185,723,15)+.43*Bell(t-.233,1081,10);
+                    break;
+                case WatchCue.Cast:
+                    sample=.4*Bell(t,124,14)+.46*Bell(t-.041,248,10)+.47*Bell(t-.113,513,10)
+                        +grit*.38*Math.Exp(-13*t);
                     break;
                 case WatchCue.Alert:
                     sample=.58*Bell(t,660,17)+.45*Bell(t-.115,494,21);

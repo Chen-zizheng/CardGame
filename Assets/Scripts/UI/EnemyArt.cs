@@ -20,7 +20,7 @@ public static class EnemyArt
         if (Cache.TryGetValue(id, out cached)) return cached;
 
         string path = "Art/Enemy/" + id;
-        Sprite sprite = Resources.Load<Sprite>(path);
+        Sprite sprite = Regions.Beast(id) ?? Resources.Load<Sprite>(path);
         if (sprite == null)
         {
             Texture2D tex = Resources.Load<Texture2D>(path);

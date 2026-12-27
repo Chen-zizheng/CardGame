@@ -5,7 +5,7 @@ using UnityEngine;
 using UnityEngine.UI;
 
 /// <summary>
-/// 图鉴：卡牌 / 敌人 / 遗物 / 本能 / 事件 / 观察档案 五页，全部运行时建。
+/// 图鉴：卡牌 / 敌人 / 遗物 / 事件 / 观察档案 五页，全部运行时建。
 ///
 /// 为什么做这个：卡牌效果只写在卡面小字里，敌人在不同层会换成不同招式组，
 /// 遗物和天赋又都是"拿到才知道"——没有一个地方能把这套东西一次看全。
@@ -83,7 +83,7 @@ public partial class CodexPanel : MonoBehaviour
         UiSkin.CreateText(panel, "Title", "图鉴", new Vector2(0f, 1f), new Vector2(0f, 1f),
             new Vector2(50f, -64f), new Vector2(600f, 56f), 40f, Ink, TextAlignmentOptions.MidlineLeft);
 
-        UiSkin.CreateText(panel, "Sub", "卡牌 / 敌人 / 遗物 / 本能 / 事件 / 观察档案",
+        UiSkin.CreateText(panel, "Sub", "卡牌 / 敌人 / 遗物 / 事件 / 观察档案",
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(52f, -122f), new Vector2(1100f, 26f), 16f,
             new Color(Dim.r, Dim.g, Dim.b, 0.85f), TextAlignmentOptions.MidlineLeft);
 
@@ -92,18 +92,18 @@ public partial class CodexPanel : MonoBehaviour
         close.onClick.AddListener(Close);
 
         // 五个页签
-        string[] ids = { "cards", "enemies", "relics", "talents", "events", "observations" };
+        string[] ids = { "cards", "enemies", "relics", "events", "observations" };
         int cardCount = 0;
         foreach (string cid in CardLibrary.AllIds) cardCount++;
         string[] names = { "卡牌 " + cardCount, "敌人 " + EnemyLibrary.Order.Length,
-            "遗物 " + RelicLibrary.All.Length, "本能 " + TalentLibrary.All.Length,
-            "事件 " + EventLibrary.All.Length, "观察 "+ObservationBook.Total()+"/24" };
+            "遗物 " + RelicLibrary.All.Length,
+            "事件 " + EventLibrary.All.Length, "观察 "+ObservationBook.Total()+"/"+(EnemyLibrary.Order.Length*4) };
         for (int i = 0; i < ids.Length; i++)
         {
             string id = ids[i];
             Button tab = UiSkin.CreateButton(panel, "Tab_" + id, names[i],
                 new Vector2(0f, 1f), new Vector2(0f, 1f),
-                new Vector2(52f + i * 196f, -168f), new Vector2(184f, 50f), 20f);
+                new Vector2(52f + i * 236f, -168f), new Vector2(221f, 50f), 20f);
             tab.onClick.AddListener(() => Select(id));
             _tabs.Add(tab);
         }
@@ -117,7 +117,7 @@ public partial class CodexPanel : MonoBehaviour
         _content.sizeDelta = new Vector2(PanelW - 96f, 560f);
         _content.anchoredPosition = new Vector2(0f, -104f);
 
-        UiSkin.CreateText(panel, "Foot", "战斗胜利后回复已损失生命的 30%　·　默认将挡下伤害的 50% 转为回收值",
+        UiSkin.CreateText(panel, "Foot", "新夜班胜利回复已损失生命的 10%　·　默认将挡下伤害的 50% 转为废料",
             new Vector2(0.5f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, 30f), new Vector2(1200f, 24f), 14f,
             new Color(Dim.r, Dim.g, Dim.b, 0.55f));
 
@@ -130,7 +130,7 @@ public partial class CodexPanel : MonoBehaviour
         var foot = _content.parent.Find("Foot");
         if (foot != null && foot.TryGetComponent<TextMeshProUGUI>(out var caption))
             caption.text = id == "observations" ? "每场战斗结束后自动归档    ·    新开一局仍会保留" :
-                "战斗胜利后回复已损失生命的 30%　·　默认将挡下伤害的 50% 转为回收值";
+                "新夜班胜利回复已损失生命的 10%　·　默认将挡下伤害的 50% 转为废料";
         for (int i = 0; i < _tabs.Count; i++)
         {
             Button b = _tabs[i];
@@ -148,7 +148,6 @@ public partial class CodexPanel : MonoBehaviour
         else if (id == "relics") BuildRelics();
         else if (id == "events") BuildEvents();
         else if (id == "observations") BuildObservations();
-        else BuildTalents();
     }
 
     private GameObject Cell(string name, float x, float y, float w, float h)
@@ -168,7 +167,7 @@ public partial class CodexPanel : MonoBehaviour
 
     /// <summary>
     /// 网格排布：固定列数，每行居中。
-    /// 之前遗物/本能是"一行全铺开"写的 ((i - 2.5f) * 252f)，件数一超过 6 就往右挤出面板 —— 本能 11 条正好踩中。
+    /// 之前遗物/本能是"一行全铺开"写的 ((i - (order.Length-1)*.5f) * 252f)，件数一超过 6 就往右挤出面板 —— 本能 11 条正好踩中。
     /// </summary>
     private static Vector2 TilePos(int index, int count, int cols, float stepX, float cellH,
         float rowGap, float centerY)
@@ -311,15 +310,34 @@ public partial class CodexPanel : MonoBehaviour
 
     // ---------------- 敌人 ----------------
 
+    // 观察记录按旧编号存盘，图鉴只改变浏览顺序。
+    static readonly int[][] dossiers = {
+        new[]{0,6,7,1,4,8}, new[]{9,10,3,11}, new[]{12,13,2,14}, new[]{5}
+    };
+    static readonly string[] shelves = { "沉锈泵站", "荧孢温室", "停摆钟楼", "旧档" };
+    int shelf;
+    void Tabs(bool notes)
+    {
+        Vector2 c = Vector2.one*.5f;
+        for(int i=0;i<shelves.Length;i++)
+        {
+            int k=i;
+            var tab=UiSkin.CreateButton(_content,"Shelf"+i,shelves[i],c,c,new Vector2(102+(i-1.5f)*196,442),new Vector2(180,48),21);
+            tab.GetComponentInChildren<TextMeshProUGUI>().color = shelf==i ? Mint : Dim;
+            tab.onClick.AddListener(()=>{shelf=k;specimen=dossiers[k][0];Select(notes?"observations":"enemies");});
+        }
+    }
+
     private void BuildEnemies()
     {
-        string[] order = EnemyLibrary.Order;
+        Tabs(false);
+        var order = System.Array.ConvertAll(dossiers[shelf],n=>EnemyLibrary.Order[n]);
         for (int i = 0; i < order.Length; i++)
         {
             EnemyTemplate t = EnemyLibrary.Get(order[i]);
             if (t == null) continue;
 
-            GameObject cell = Cell("Enemy_" + t.Id, (i - 2.5f) * 252f, 60f, 236f, 460f);
+            GameObject cell = Cell("Enemy_" + t.Id, (i - (order.Length-1)*.5f) * 252f, 60f, 236f, 460f);
             Art(cell, EnemyArt.Load(t.Id), 176f, 176f, 16f);
 
             UiSkin.CreateText(cell.transform, "Name", t.Name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
@@ -355,26 +373,13 @@ public partial class CodexPanel : MonoBehaviour
                           : "出场层不带亚种前缀"));
         }
 
-        // 两行说明：第一行是层数缩放（所有怪），第二行是亚种倍率（四只回访怪）。倍率直接从 EnemyVariants 读，不手抄。
-        UiSkin.CreateText(_content, "NoteScale",
-            "十层：血量 +3.8%/层 · 伤害 +1.5%/层；精英格再 +6% / +1.5%（第 8 层封顶），首领格 +15% / +5%",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -206f), new Vector2(1400f, 22f),
-            12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
-        UiSkin.CreateText(_content, "NoteVariant",
-            "亚种前缀 = 同一只怪的变体，第 5 层起普通格才有：" + VariantLines().Replace("\n", " ／ "),
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -234f), new Vector2(1400f, 22f),
-            12.5f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
 
     /// <summary>这只怪会不会被抽中亚种（第 5 层起的普通格才带前缀，首领格不带）。</summary>
     private static bool HasVariants(string id)
     {
-        for (int stage = 4; stage < 10; stage++)
-        {
-            if (IsCampfireLayer(stage + 1)) continue;
-            if (EnemyLibrary.IdForStage(stage) == id || EnemyLibrary.SecondaryFor(stage) == id) return true;
-        }
-        return false;
+        return id != "tide" && id != "bloom" && id != "seraph" &&
+               id != EnemyLibrary.Lord && id != EnemyLibrary.Slime && id != "coil";
     }
 
     /// <summary>四行亚种倍率，直接读 EnemyVariants，改数值时图鉴跟着变。</summary>
@@ -403,6 +408,12 @@ public partial class CodexPanel : MonoBehaviour
     /// <summary>这只怪在第几层真的会打（跳过篝火层，否则图鉴会写出一场永远不会发生的遭遇）。</summary>
     private static string LayersOf(string id)
     {
+        if(!MapManager.Instance || LongShift.Active || !SaveSystem.Exists()){
+            int index=System.Array.IndexOf(EnemyLibrary.Order,id);
+            for (int i=0;i<dossiers.Length;i++)
+                if(System.Array.IndexOf(dossiers[i],index)>=0) return shelves[i];
+            return "";
+        }
         string s = "";
         for (int stage = 0; stage < 10; stage++)
         {
@@ -418,49 +429,16 @@ public partial class CodexPanel : MonoBehaviour
 
     private void BuildRelics()
     {
-        RelicDef[] all = RelicLibrary.All;
-        for (int i = 0; i < all.Length; i++)
+        for(int i=0;i<RelicLibrary.All.Length;i++)
         {
-            RelicDef def = all[i];
-            Vector2 pos = TilePos(i, all.Length, 6, 252f, 300f, 30f, 86f);
-            GameObject cell = Cell("Relic_" + def.Id, pos.x, pos.y, 236f, 300f);
-            Art(cell, UiSkin.LoadSprite("Art/Relics/" + def.Id), 104f, 104f, 18f);
-
-            UiSkin.CreateText(cell.transform, "Name", def.Name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -134f), new Vector2(220f, 26f), 21f, Ink);
-            UiSkin.CreateText(cell.transform, "Desc", def.Desc + "\n\n" + def.Note, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -166f), new Vector2(200f, 120f), 13.5f, new Color(Dim.r, Dim.g, Dim.b, 0.9f),
-                TextAlignmentOptions.Top);
+            var r=RelicLibrary.All[i];
+            var cell=Cell("Relic_"+r.Id,(i%6-2.5f)*248,207-(i/6)*138,234,128);
+            var icon=SalvageLayout.Plate(cell.transform,"Icon",-62,0,88,88,Color.white);
+            icon.sprite=RelicDraft.Art(r.Id);
+            SalvageLayout.Label(cell.transform,"Name",r.Name,44,15,133,40,22,UiSkin.Ink);
+            SalvageLayout.Label(cell.transform,"Route",r.Route,44,-19,130,32,18,Mint);
+            IconTip.Attach(cell,r.Name,r.Desc);
         }
-
-        UiSkin.CreateText(_content, "Note",
-            "击败精英或首领必得遗物，普通战斗有 20% 的概率掉落",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
-            14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
-    }
-
-    // ---------------- 天赋 ----------------
-
-    private void BuildTalents()
-    {
-        for (int i = 0; i < TalentLibrary.All.Length; i++)
-        {
-            TalentDef def = TalentLibrary.All[i];
-            Vector2 pos = TilePos(i, TalentLibrary.All.Length, 6, 248f, 244f, 26f, 40f);
-            GameObject cell = Cell("Talent_" + def.Id, pos.x, pos.y, 232f, 244f);
-            Art(cell, UiSkin.LoadSprite("Art/Talents/" + def.Icon), 88f, 88f, 12f);
-
-            UiSkin.CreateText(cell.transform, "Name", def.Name, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -118f), new Vector2(212f, 26f), 21f, Ink);
-            UiSkin.CreateText(cell.transform, "Desc", def.Desc, new Vector2(0.5f, 1f), new Vector2(0.5f, 1f),
-                new Vector2(0f, -148f), new Vector2(200f, 92f), 13f, new Color(Dim.r, Dim.g, Dim.b, 0.9f),
-                TextAlignmentOptions.Top);
-        }
-
-        UiSkin.CreateText(_content, "Note",
-            "开局自带一项本能，第 3、6、9 层各选一项",
-            new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0f, -252f), new Vector2(1300f, 24f),
-            14f, new Color(Dim.r, Dim.g, Dim.b, 0.65f));
     }
 
     // ---------------- 事件 ----------------

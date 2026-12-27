@@ -34,14 +34,16 @@ public class CampfireController : MonoBehaviour
     Transform canvas;
     RectTransform page,art;
     Button sofa,bench,bin,leave;
-    TextMeshProUGUI wallet,policy,notice;
+    Pocket wallet;
+    TextMeshProUGUI notice;
+    readonly List<TextMeshProUGUI> prices=new List<TextMeshProUGUI>();
     static CampfireController current;
     GameObject modal;
     readonly List<System.Action> align=new List<System.Action>();
     int Price => actions==0?0:Overtime;
     int Heal => Mathf.Clamp(gm.playerMaxHp-gm.currentPlayerHp,0,Mathf.RoundToInt(gm.playerMaxHp*RestHealPercent));
     bool Ready => !leaving && !PauseMenu.IsOpen && !DeckLedger.IsOpen && modal==null;
-    string Cost => actions==0?"本次免费":"支付 "+Overtime+" 补给点";
+    string Cost => actions==0?"免费":Overtime+" 补给点";
 
     void Start()
     {
@@ -53,12 +55,11 @@ public class CampfireController : MonoBehaviour
             if(old)old.gameObject.SetActive(false);
         if(removeCardPanel)removeCardPanel.SetActive(false);
         page=Surface(canvas,"Lounge");
-        var sign=Box(page,"Log", -504,396,612,174);
-        InstrumentFace.Add(sign,InstrumentFace.Style.Readout,Green);
+        wallet=new Pocket(page,-588,428);
         int floor=MapManager.Instance?MapManager.Instance.VisitedDepth:3;
-        Label(sign,"Heading","B"+floor.ToString("00")+"    /    夜班休息室",0,45,541,52,30,Gold);
-        wallet=Label(sign,"Wallet","",0,-3,581,40,24,UiSkin.Ink);
-        policy=Label(sign,"Policy","",0,-48,571,38,21,Green);
+        var title=Box(page,"Log",0,427,352,67);
+        InstrumentFace.Add(title,InstrumentFace.Style.Readout,Green);
+        Label(title,"Heading","夜班休息室",0,0,314,52,27,Gold);
         Key(page,"RoomDeck","随身牌库",698,427,205,59,23).onClick.AddListener(()=>{
             if(Ready)DeckLedger.Open(canvas,"返回休息室");
         });
@@ -75,12 +76,23 @@ public class CampfireController : MonoBehaviour
         leave.onClick.AddListener(()=>{
             if(!Ready)return;
             leaving=true;
+            if(LongShift.Active && floor==3)MapView.GuardUpgrade=true;
             SceneManager.LoadScene("MapScene");
         });
         var msg=Box(page,"LogLine",-90,-435,1010,91);
         Afterglow.Behind(msg,1377,202);
         notice=Label(msg,"Notice","",0,0,1044,74,24,UiSkin.Ink);
-        Refresh("沙发、工作台、回收箱任选一处。听广播和查档案不占次数。");
+        foreach (var key in new[]{sofa,bench,bin})
+        {
+            var tag=Box(key.transform,"Fee",0,-49,106,38);
+            InstrumentFace.Add(tag,InstrumentFace.Style.Readout,Gold);
+            ShiftIcon.Add(tag,ShiftIcon.Shape.Token,-23,0,24,Gold);
+            var cost=Label(tag,"Amount","",16,0,46,33,21,Gold);
+            cost.raycastTarget=true;
+            IconTip.Attach(cost.gameObject,"第二次整备","费用随矿价调整。");
+            prices.Add(cost);
+        }
+        Refresh("");
     }
 
     // Follow the original painting's cover crop when the window changes aspect ratio.
@@ -129,12 +141,12 @@ public class CampfireController : MonoBehaviour
     public static MarketPanel.Order CurrentBill()
     {
         var room=current;
-        if(!room || room.leaving || !room.wallet)return null;
+        if(!room || room.leaving || room.wallet==null)return null;
         return new MarketPanel.Order{
             back="返回休息室",name="追加整备",price=room.actions==1?Overtime:0,
             refresh=()=>{
                 if(!room)return;
-                room.Refresh("当前可用 "+room.gm.currentGold+" 补给点");
+                room.Refresh("");
                 if(!room.modal)return;
                 room.syncRest?.Invoke();
                 room.modal.GetComponent<UpgradePanel>()?.SyncFunds();
@@ -143,16 +155,21 @@ public class CampfireController : MonoBehaviour
     }
     void Refresh(string line)
     {
-        wallet.text="生命  "+gm.currentPlayerHp+" / "+gm.playerMaxHp+"       补给点  "+gm.currentGold;
-        policy.text=actions==0?"首次免费    ·    矿价计费，追加  "+Overtime+" 点":
-            actions==1?"免费已用    ·    矿价计费，追加  "+Overtime+" 点":"两次整备已完成";
+        wallet.Sync(gm);
+        foreach (var tag in prices)
+        {
+            tag.transform.parent.gameObject.SetActive(actions==1);
+            tag.text=Price.ToString();
+            tag.color=gm.currentGold>=Price ? Gold : new Color32(255,132,108,255);
+        }
         bool usable=actions<2 && gm.currentGold>=Price;
         sofa.interactable=usable && Heal>0;
-        sofa.GetComponentInChildren<TextMeshProUGUI>().text=Heal==0?"沙发  ·  生命已满":"沙发  ·  恢复 "+Heal+" 生命";
+        sofa.GetComponentInChildren<TextMeshProUGUI>().text=Heal==0?"生命已满":"休息    +"+Heal;
         bench.interactable=usable && gm.playerDeck.Exists(c=>c!=null && !CardLibrary.IsUpgraded(DeckNotes.Resolve(c)?.Id));
         bin.interactable=usable && gm.playerDeck.Count>1;
         if(actions>0) UiSkin.StyleButton(leave,24,Gold,Gold,Deep);
-        notice.text=line+(actions==1 && !usable?"    ·    追加还差 "+(Overtime-gm.currentGold)+" 点":"");
+        notice.transform.parent.gameObject.SetActive(!string.IsNullOrEmpty(line));
+        notice.text=line;
     }
 
     public static bool Dismiss()
@@ -182,8 +199,7 @@ public class CampfireController : MonoBehaviour
         int visit=actions;
         syncRest=()=>{
             int balance=gm.currentGold-Price;
-            left.text=balance<0?"还差 "+(-balance)+" 点    ·    按 M 打开股市":
-                "恢复 "+Heal+" 点生命    ·    剩余 "+balance+" 补给点";
+            left.text=balance<0?"补给点不足":Price>0?"余 "+balance+" 补给点":"";
             confirm.interactable=balance>=0;
         };
         syncRest();
@@ -205,7 +221,7 @@ public class CampfireController : MonoBehaviour
         if(index<0)
         {
             if(Heal<=0)return;
-            result="休息完毕    ·    生命 +"+Heal;
+            result="";
             gm.currentPlayerHp+=Heal;
         }
         else
@@ -225,7 +241,7 @@ public class CampfireController : MonoBehaviour
             {
                 if(gm.playerDeck.Count<=1)return;
                 gm.playerDeck.RemoveAt(index);
-                result="已移除「"+def.Name+"」    ·    剩余 "+gm.playerDeck.Count+" 张";
+                result="已移除「"+def.Name+"」";
             }
         }
         int spent=Price;
@@ -244,7 +260,7 @@ public class CampfireController : MonoBehaviour
             return;
         }
         actions++;
-        Refresh(result+(spent==0?"    ·    免费":"    ·    支付 "+spent+" 点"));
+        Refresh(result);
         if(BattleAudio.Instance)BattleAudio.Instance.Play(index<0?"card_heal":"print",.73f);
         if(art && LivingLayer.Enabled)
         {
@@ -273,11 +289,11 @@ public class CampfireController : MonoBehaviour
             if(Spillway.Run.outcome==1)voice="「九层收到。那群小家伙游得真快。\n你先上去，我在这里帮它们扶着闸门。」";
             if(Spillway.Run.outcome==2)voice="「听见了。别掐掉录音，\n我们等这次点名，已经等了好几年。」";
         }
-        if(floor<9)voice+="\n\n市场快讯    /    "+MarketSystem.Bulletin(1)+"\n"+MarketSystem.Bulletin(2);
-        else if(!string.IsNullOrEmpty(MarketSystem.Letter))voice+="\n\n"+MarketSystem.Letter;
+        if(floor>9)voice=floor>=25?"「我听见电梯了。别忘了，进门先敲两下。」":"「收到。我们在下一段走廊等你。」";
+        if(floor>=9 && !string.IsNullOrEmpty(MarketSystem.Letter))voice+="\n\n"+MarketSystem.Letter;
         string intel = floor <= 3 ? "五层收容室缺氧，开场少 1 点灵能。\n从四层战斗通道可前往夜间小卖部。\n蛾粉跌价时，店里的牌也会便宜。" :
             floor <= 6 ? "七层的旧钟只能启动一次。\n校时之前，先排好八格的动作。\n八层收容室低温，每 5 格才抽一张牌。" :
-            "十层没有打卡机。\n值守员的交班记录，每一页都写着同一句。\n「带它们去天台。十分钟就好。」";
+            "末站没有打卡机。\n值守员的交班记录，每一页都写着同一句。\n「带它们去天台。十分钟就好。」";
         if (MapManager.Instance != null && !MapManager.Instance.GetNodesByLayer(6).Exists(n=>n.nodeType==MapNodeType.ClockRoom))
             intel = "这份记录早于设施改造。沿原有路线行动。\n精英收容室的异常情况可在进门前确认。";
         UiSkin.CreateText(page,"Title",archive ? "值班档案" : "夜班广播",c,c,new Vector2(0,200),new Vector2(710,70),42,UiSkin.Ink);

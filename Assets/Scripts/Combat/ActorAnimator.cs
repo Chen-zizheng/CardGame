@@ -534,7 +534,7 @@ public class ActorAnimator : MonoBehaviour
         }
 
         // 只有浮游生物离地。受击、突进及停帧期间保持动作读得清。
-        if (variantKey == "moth" || variantKey == "lord" || variantKey == "eel")
+        if (variantKey == "seraph" || variantKey == "owl" || variantKey == "angler" || variantKey == "moth" || variantKey == "lord" || variantKey == "eel")
         {
             float phase = Time.time * (variantKey == "moth" ? 2.45f : 1.65f);
             shy += 23f + Mathf.Sin(phase) * 12f;

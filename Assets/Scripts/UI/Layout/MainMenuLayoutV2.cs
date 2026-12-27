@@ -61,7 +61,7 @@ public static class MainMenuLayoutV2
         if (start != null)
         {
             Restyle(start, hasSave ? -552f : -472f, hasSave ? 56f : 64f, hasSave ? Tier.Secondary : Tier.Primary);
-            SetLabel(start, hasSave ? "开始新的一局" : "开始游戏", hasSave ? 16f : 20f, hasSave ? 0f : 2f, hasSave ? T(0.85f) : Ink, true);
+            SetLabel(start, hasSave ? "新夜班 · 三区" : "开始夜班 · 三区", hasSave ? 16f : 20f, hasSave ? 0f : 2f, hasSave ? T(0.85f) : Ink, true);
         }
         Button codex = EnsureButton(panelObj.transform, "CodexButton", "图鉴", hasSave ? -620f : -552f, 56f, Tier.Tertiary);
         if (codex != null) { codex.onClick.RemoveAllListeners(); codex.onClick.AddListener(() => CodexPanel.Open()); }
@@ -416,7 +416,7 @@ public static class MainMenuLayoutV2
 
     private static void StyleCredit(Transform panel)
     {
-        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v2.1.0   交班 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
+        TextMeshProUGUI credit = EnsureText(panel, "CreditLine", "v"+Application.version+"   长夜 · 美术致谢 game-icons.net (CC BY 3.0)", 12f, T(0.36f), 4.2f);
         Place(credit.rectTransform, new Vector2(0f, 0f), new Vector2(0f, 0f), new Vector2(X, 36f), new Vector2(900f, 20f));
     }
 

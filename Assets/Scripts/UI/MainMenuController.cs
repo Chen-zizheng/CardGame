@@ -57,7 +57,7 @@ public class MainMenuController : MonoBehaviour
             return;
         }
         Tutorial.Active = false;
-        SceneManager.LoadScene("MapScene");
+        SceneManager.LoadScene("MapScene"); // MapView resolves any pending reward first.
     }
 
     // 设置按钮的功能：复用暂停菜单里的那一块（音量存在 PlayerPrefs，全局生效）

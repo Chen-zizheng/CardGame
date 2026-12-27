@@ -43,6 +43,7 @@ public class CardFlow : MonoBehaviour
         if (Cache.TryGetValue(baseId, out cached)) return cached;
 
         Sprite f0 = baseSprite != null ? baseSprite : Resources.Load<Sprite>("Art/Cards/" + baseId);
+        if(baseId=="sweep")return Cache[baseId]=new[]{f0};
         Sprite f1 = Resources.Load<Sprite>("Art/Cards/flow/" + baseId + "_1");
         Sprite f2 = Resources.Load<Sprite>("Art/Cards/flow/" + baseId + "_2");
         cached = (f1 != null && f2 != null) ? new[] { f0, f1, f2 } : new[] { f0 };

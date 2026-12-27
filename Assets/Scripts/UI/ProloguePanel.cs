@@ -257,7 +257,7 @@ public class ProloguePanel : MonoBehaviour
         TextAsset asset = Resources.Load<TextAsset>("Story/prologue");
         if (asset != null)
         {
-            string[] raw = asset.text.Split(new[] { '\r', '\n' }, System.StringSplitOptions.None);
+            string[] raw = asset.text.Replace("十层夜班","末站夜班").Split(new[] { '\r', '\n' }, System.StringSplitOptions.None);
             for (int i = 0; i < raw.Length; i++)
             {
                 string s = raw[i].Trim();
@@ -276,7 +276,7 @@ public class ProloguePanel : MonoBehaviour
 
         if (result.Count == 0)
         {
-            result.Add(new Line { Speaker = "十层夜班", Text = "能来替我十分钟吗？我想上去看看雨。" });
+            result.Add(new Line { Speaker = "末站夜班", Text = "能来替我十分钟吗？我想上去看看雨。" });
             result.Add(new Line { Speaker = "", Text = "你刚走到一层，门里就敲了两下。" });
         }
         return result;

@@ -17,8 +17,10 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
 
     public string Title;
     public string Body;
+    public System.Func<string> LiveBody;
+    bool beside;
 
-    public static void Attach(GameObject host, string title, string body)
+    public static void Attach(GameObject host, string title, string body, bool beside=false)
     {
         if (host == null || string.IsNullOrEmpty(title)) return;
 
@@ -30,6 +32,7 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
         if (tip == null) tip = host.AddComponent<IconTip>();
         tip.Title = title;
         tip.Body = body;
+        tip.beside=beside;
     }
 
     public void OnPointerEnter(PointerEventData eventData) { Show(this); }
@@ -43,6 +46,11 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
     }
 
     private void OnDisable() { if (ReferenceEquals(_owner, this)) Hide(); }
+
+    public void RefreshVisible()
+    {
+        if(ReferenceEquals(_owner,this) && LiveBody!=null && Body!=LiveBody())Show(this);
+    }
 
     private static void Hide()
     {
@@ -59,8 +67,9 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
         Hide();
         _owner = src;
 
+        if(src.LiveBody!=null)src.Body=src.LiveBody();
         string body = src.Body != null ? src.Body : "";
-        float width = 340f;
+        float width = src.beside?456f:340f;
         float height = 61f;
 
         _panel = new GameObject("IconTip", typeof(RectTransform));
@@ -78,11 +87,11 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
 
         UiSkin.CreateText(_panel.transform, "Title", src.Title,
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -12f), new Vector2(width - 32f, 22f),
-            16f, new Color(0.72f, 0.90f, 0.86f, 1f), TextAlignmentOptions.Left);
+            src.beside?22f:16f, new Color(0.72f, 0.90f, 0.86f, 1f), TextAlignmentOptions.Left);
 
         TextMeshProUGUI desc = UiSkin.CreateText(_panel.transform, "Body", body,
             new Vector2(0f, 1f), new Vector2(0f, 1f), new Vector2(16f, -34f), new Vector2(width - 32f, height - 40f),
-            13.5f, new Color(0.88f, 0.91f, 0.90f, 1f), TextAlignmentOptions.TopLeft);
+            src.beside?19f:13.5f, new Color(0.88f, 0.91f, 0.90f, 1f), TextAlignmentOptions.TopLeft);
         desc.lineSpacing = 6f;
         desc.enableWordWrapping = true;
         // 图鉴的牌效和强化预览分行显示，按实际换行留出高度。
@@ -103,6 +112,13 @@ public class IconTip : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler,
             local.x = Mathf.Clamp(local.x, -limit, limit);
             float y = local.y + 30f;
             y = Mathf.Min(y, canvasRect.rect.height * 0.5f - height - 12f);
+            if(src.beside)
+            {
+                var anchor=(RectTransform)src.transform;
+                var corner=canvasRect.InverseTransformPoint(anchor.TransformPoint(anchor.rect.xMax,anchor.rect.yMax,0));
+                local.x=Mathf.Clamp(corner.x+half+26,-limit,limit);
+                y=Mathf.Clamp(corner.y-height,canvasRect.rect.yMin+12,canvasRect.rect.yMax-height-12);
+            }
             rt.anchoredPosition = new Vector2(local.x, y);
         }
     }

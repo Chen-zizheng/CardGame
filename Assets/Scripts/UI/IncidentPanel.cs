@@ -169,7 +169,7 @@ public sealed class IncidentPanel : MonoBehaviour
             if(e.Kind==CombatEventKind.PlayerHurt)report+=e.Label+" -"+e.Amount+"  ";
             if(e.Kind==CombatEventKind.EnemyHurt)report+="造成 "+e.Amount+"  ";
             if(e.Kind==CombatEventKind.Blocked)report+="挡下 "+e.Amount+"  ";
-            if(e.Kind==CombatEventKind.Interrupted)report+="卸力成功  ";
+            if(e.Kind==CombatEventKind.Interrupted)report+=e.Amount==1?"清运截击  ":"卸力成功  ";
         }
         Render("第 "+sample.Tick+" 格    "+report);
     }

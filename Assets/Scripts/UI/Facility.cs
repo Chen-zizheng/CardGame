@@ -6,6 +6,28 @@ using System.Collections.Generic;
 using System.Linq;
 
 // 设施内的房间共用同一套层号、门牌和预告。这里的 floor 从 1 开始。
+public static class LongShift
+{
+    public static bool Active=>MapManager.Instance && MapManager.Instance.mapConfig && MapManager.Instance.mapConfig.totalLayers==26;
+    public static bool Gate(int f)=>Active && (f==8 || f==17);
+    public static string GateName(int f)=>f==8?"首领 · 潮汐巨钳":"首领 · 千瓣花后";
+    public static string Guide(int f){
+        switch(f){
+            case 7:return "离开前交付物资。下一层是潮汐巨钳。";
+            case 8:return "先探泵房。决堤前打完一张攻击牌。";
+            case 9:return "第二章开启。休整后选敌，留意材料与牌价。";
+            case 12:case 21:return "补强关键牌或调查事件。缺现款时可按 M 变现。";
+            case 14:return "工作台可强化，实验室可换牌。";
+            case 16:return "下一战是千瓣花后。备好长盾和能抢先收招的牌。";
+            case 17:return "盛放前攻击两次，晴窗算两次。";
+            case 18:return "进入第三章。检查牌库，把核心牌强化或精简。";
+            case 24:return "最后一次选路。打精英拿遗物，或保留生命。";
+            case 25:return "最后整备。终钟前打完两张攻击。";
+            case 26:return "最后开市。进门前卖出持仓，记得敲两下。";
+            default:return f<17?"攻击在晴窗结束可增伤。":"裂隙多占一格。";
+        }
+    }
+}
 public static class Facility
 {
     static readonly Vector2 C = new Vector2(.5f,.5f);
@@ -13,7 +35,7 @@ public static class Facility
     static readonly Color Coral = new Color32(255,150,129,255);
     static readonly Color Deep = new Color(.018f,.064f,.078f,.93f);
 
-    public static string Zone(int floor) => floor <= 3 ? "外勤接待区" :
+    public static string Zone(int floor) => LongShift.Active ? Regions.Name(Regions.Index(floor)) : floor <= 3 ? "外勤接待区" :
         floor <= 6 ? "生物培育区" : floor <= 9 ? "深层隔离区" : "夜班值守室";
 
     public static string BattleArt()
@@ -21,23 +43,13 @@ public static class Facility
         var gm = GameManager.Instance;
         if (gm == null || Tutorial.Active) return "Art/battle_bg";
         int f = gm.currentStageIndex;
+        if (LongShift.Active) return Regions.Path(f);
         if (gm.currentEnemyLevel == 3) return "Art/shift_watch";
+
         return f <= 3 ? "Art/shift_reception" : f <= 6 ? "Art/battle_bg" : "Art/shift_isolation";
     }
 
-    public static string BattleLabel(GameManager gm)
-    {
-        var f = gm.currentStageIndex;
-        string label=gm.currentEnemyLevel==2?Hazard(f):Zone(f);
-        if(f>=8 && gm.water.Supplied)
-        {
-            if(gm.currentEnemyLevel==2 && gm.water.shipment=="moth")label="低温";
-            label+="    /    "+Spillway.Material(gm.water.shipment)+" · "+Spillway.Support(gm.water.shipment);
-        }
-        return "B"+f.ToString("00")+"   "+label;
-    }
-
-    static string Hazard(int floor) => floor <= 6 ? "缺氧  ·  初始灵能少 1 点" : "低温  ·  每 5 格抽牌";
+    static string Hazard(int floor) => floor <= 6 ? "开场灵能 -1" : "每 5 格抽一张牌";
     public static void ApplyHazard(int floor, CombatConfig cfg)
     {
         cfg.Elite=true;
@@ -65,55 +77,14 @@ public static class Facility
         return d != null ? d.Kicker.Replace("事件 · ", "") : "未登记";
     }
 
-    public static TextMeshProUGUI Brief(Transform canvas)
+    public static Pocket Brief(Transform canvas)
     {
         Transform old = canvas.Find("Brief");
         if (old != null) Object.Destroy(old.gameObject);
-        int f = Mathf.Clamp(MapManager.Instance.VisitedDepth+1, 1, 10);
-        var plate=UiSkin.CreatePanel(canvas,"Brief",new Color(.024f,.052f,.05f,.89f));
-        UiSkin.SetRect(plate.gameObject,Vector2.up,Vector2.up,new Vector2(33,-40),new Vector2(346,186));
-        UiSkin.Frame(plate,new Color(.024f,.052f,.05f,.9f),new Color(.72f,.55f,.29f,.92f),2,8);
-        string[] guide = {
-            "先熟悉时间轴，再决定走哪条通道。",
-            "清场可领牌，也可以去听一段故事。",
-            "首次整备免费，追加费用跟随矿价。",
-            "感染格收招扣血，晴窗攻击更强。\n战斗通道可通往五层小卖部。",
-            "精英战前可查看异常。\n去小卖部前，记得留好补给点。",
-            "去实验室换牌，或到休息室整备。\n本层起，补给机每层限购一件。",
-            "裂隙让双方动作多占一格。\n校准旧钟也能获得遗物。",
-            "收容室内温度骤降，抽牌变慢。",
-            "对方每隔一招，复现你的上次攻击。\n收音机里有人在等你。",
-            "敲两下。等它们敲回来。\n进门前可平仓，使用最后一次补给机。"
-        };
-        bool facility = MapManager.Instance.GetNodesByLayer(6).Exists(n=>n.nodeType==MapNodeType.ClockRoom);
-        UiSkin.CreateText(plate.transform,"Zone","B"+f.ToString("00")+"    /    "+Zone(f),C,C,new Vector2(0,54),new Vector2(315,44),25,Amber,TextAlignmentOptions.Left);
-        UiSkin.CreateText(plate.transform,"Guide",facility ? guide[f-1] : "旧班次记录，沿原有通道继续向下。",C,C,new Vector2(0,-46),new Vector2(315,74),17,UiSkin.Ink,TextAlignmentOptions.Left);
-        var resources=UiSkin.CreateText(plate.transform,"Resources","",C,C,new Vector2(0,9),new Vector2(315,39),21,UiSkin.Mint,TextAlignmentOptions.Left);
-        resources.enableWordWrapping=false;
-        resources.enableAutoSizing=true;
-        resources.fontSizeMin=14;
-        resources.fontSizeMax=21;
-        return resources;
-    }
-
-    public static void DrawFloors(Transform t, float top, float spacing, int count)
-    {
-        for (int i = 0; i < count; i++)
-        {
-            var row = MapManager.Instance.GetNodesByLayer(i);
-            bool active = row.Any(n => n.isAccessible);
-            Color tint = i < 3 ? UiSkin.Mint : i < 6 ? new Color(.54f,.8f,1f) : i < 9 ? Coral : Amber;
-            float y = top - spacing * i;
-            // 各层挂在同一根井道刻度上，保留原画里的房间和灯光。
-            float x=-326;
-            var rail=UiSkin.CreatePanel(t,"Riser",new Color(.72f,.52f,.29f,.68f));
-            UiSkin.SetRect(rail.gameObject,C,C,new Vector2(x,y),new Vector2(2,spacing+1));
-            var dial=UiSkin.CreatePanel(t,"Stop",Deep);
-            UiSkin.SetRect(dial.gameObject,C,C,new Vector2(x,y),new Vector2(61,34));
-            UiSkin.Frame(dial,active?Amber:Deep,active?Amber:new Color(.65f,.53f,.31f),1,6);
-            UiSkin.CreateText(dial.transform,"Depth","B"+(i+1).ToString("00"),C,C,Vector2.zero,new Vector2(60,31),18,active?Deep:tint);
-
-        }
+        var plate=SalvageLayout.Box(canvas,"Brief",0,0,412,72);
+        plate.anchorMin=plate.anchorMax=Vector2.up;
+        plate.anchoredPosition=new Vector2(228,-76);
+        return new Pocket(plate,0,0,.94f);
     }
 
     public static void Tag(Transform t, MapNode n, string text, Color accent)
@@ -159,6 +130,12 @@ public static class Facility
     {
         int f = node.layerIndex + 1;
         var bg = Sheet(canvas,"Airlock","isolation",out var p);
+        if (LongShift.Active)
+        {
+            var photo=bg.GetComponent<Image>();
+            photo.sprite=Regions.Hall(Regions.Index(f));
+            photo.color=new Color(.58f,.58f,.62f);
+        }
         var face=SalvageLayout.Surface(bg,"Containment");
         var dial=WatchFace.Add(face,new Vector2(-433,0),683);
         dial.Portrait(false,f>6);
@@ -167,18 +144,24 @@ public static class Facility
         creature.preserveAspect=true;
         LivingLayer.Add(creature.transform,node.speciesId,true);
         p.SetParent(face,false);
-        UiSkin.SetRect(p.gameObject,C,C,new Vector2(371,0),new Vector2(859,776));
-        Write(p,"B" + f.ToString("00") + "     /     异常收容室",298,22,Coral);
-        Write(p,EnemyLibrary.NameOf(node.speciesId,node.layerIndex,2,MapManager.Instance.mapSeed),211,44,UiSkin.Ink);
-        Write(p,CombatSim.Trait(node.speciesId),143,22,Amber);
-        Write(p,f==8 && Spillway.Run.shipment=="moth"?"低温  ·  蛾粉生效，每 4 格抽牌":Hazard(f),68,26,Coral);
-        Write(p,f <= 6 ? "感染格收招扣 2 生命，带盾或卸力可免。晴窗攻击 +4。" :
-            "排入裂隙多占 1 格，敌我都生效。晴窗攻击 +4。",-61,21,UiSkin.Ink);
-        Write(p,f<=6?"偶数招伤害 +1。格挡一半或卸力，恢复 1 灵能。":
-            "偶数招伤害 +3。命中前打完一张攻击牌，消除加伤并抽一张。",9,23,Amber);
-        Write(p,"清场可得一件未收集的遗物（如有）。打开气闸后，另一条通道封闭。",-151,20,UiSkin.Mint);
-        Action(p,"Back","回到岔路",-165,-245,286,()=>{ Object.Destroy(bg.gameObject); cancel(); });
-        Action(p,"Enter","打开气闸",165,-245,286,()=>enter());
+        UiSkin.SetRect(p.gameObject,C,C,new Vector2(371,0),new Vector2(804,538));
+        bool gate=LongShift.Gate(f);
+        Write(p,gate?"区域首领":"精英",181,23,Amber);
+        string name=gate?(f==8?"潮汐巨钳":"千瓣花后"):EnemyLibrary.NameOf(node.speciesId,node.layerIndex,2,MapManager.Instance.mapSeed);
+        Write(p,name,87,49,UiSkin.Ink);
+        SalvageLayout.Rail(p,0,20,460,Amber);
+        string warning=gate?(f==8?"决堤前，攻击一次破甲":"攻击两次破甲，晴窗算两次"):
+            f>=8 && Spillway.Run.shipment=="moth"?"每 4 格抽一张牌":Hazard(f);
+        Write(p,warning,-54,28,gate?Amber:Coral);
+        if(gate)ShiftIcon.Add(p,ShiftIcon.Shape.Shield,-193,-54,33,Amber);
+        if(!gate)
+        {
+            bool hasNew=RelicDraft.Available(GameManager.Instance);
+            int gold=RewardController.EliteGold+(hasNew?0:RewardController.ExtraGold);
+            Write(p,"强化牌三选一   ·   "+(hasNew?"自选遗物   ·   ":"")+gold+" 补给",-104,21,Amber);
+        }
+        Action(p,"Back","回到岔路",-165,-176,286,()=>{ Object.Destroy(bg.gameObject); cancel(); });
+        Action(p,"Enter","打开气闸",165,-176,286,()=>enter());
     }
 
     public static void Special(Transform canvas, MapNodeType type, System.Action done)
@@ -194,10 +177,10 @@ public static class Facility
             Object.Destroy(bg.gameObject);
             done();
         }
-        Write(p,lab ? "生物培育区    /    实验室" : "深层隔离区    /    时间异常室",293,20,UiSkin.Mint);
+        Write(p,lab ? "实验室" : "时间异常室",293,20,UiSkin.Mint);
         if (lab)
         {
-            bool spare=Spillway.FacilityMap && !gm.water.HasKey;
+            bool spare=Spillway.FacilityMap && MapManager.Instance.VisitedDepth==6 && !gm.water.HasKey;
             if(spare)gm.water.keyFloor=6;
             Write(p,spare?"借它一张牌  ·  取得备用钥匙":"借它一张牌",213,spare?34:42,UiSkin.Ink);
             int index = gm.playerDeck.FindIndex(c => c != null && c.id == CardLibrary.Basic);
@@ -254,9 +237,8 @@ public static class Facility
             result.text = "震荡打断了校时。它翻了个身，又睡过去了。";
             if (guard == start)
             {
-                var id = RelicLibrary.RollNew(gm.relics,new SeededRandom(MapManager.Instance.mapSeed ^ 3917));
-                if (!string.IsNullOrEmpty(id) && gm.AddRelic(id)) result.text = "钟摆动了。获得「"+RelicLibrary.Get(id).Name+"」。";
-                else { gm.currentGold += 80; result.text = "遗物已集齐。获得 80 补给点。"; }
+                if(RelicDraft.Queue(gm))result.text="校时成功，离开后选择遗物。";
+                else { gm.currentGold += 80; result.text = "没有适用遗物，获得 80 补给点。"; }
             }
             SaveSystem.Save();
             Refresh();
@@ -286,5 +268,3 @@ public static class Facility
         }
     }
 }
-
-

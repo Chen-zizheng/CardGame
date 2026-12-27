@@ -52,6 +52,7 @@ public class SaveFile
     public int gold;
     public Spillway water;
     public int style;
+    public RewardTicket ticket;
     public int supplyFloor;
     public int stageIndex;
     public int enemyLevel;
@@ -73,7 +74,8 @@ public class SaveFile
 
     // 遗物（RelicLibrary 的 id 列表）。老存档里没有这个字段，JsonUtility 会给 null，读的时候兜空。
     public List<string> relics = new List<string>();
-    public List<string> talents = new List<string>();
+    public List<string> talents; // v2.4 and earlier
+    public List<string> relicOffers;
     // 这一局已经读过的事件（EventLibrary 的 id）。不存的话同一局会重复撞见同一段话。
     public List<string> eventsSeen = new List<string>();
 
@@ -124,6 +126,7 @@ public static class SaveSystem
         f.supplyFloor = gm.supplyFloor;
         f.water=gm.water;
         f.style=(int)gm.style;
+        f.ticket=gm.ticket;
         f.stageIndex = MapManager.Instance == null ? gm.currentStageIndex : Mathf.Max(gm.currentStageIndex, MapManager.Instance.VisitedDepth);
         f.enemyLevel = gm.currentEnemyLevel;
         f.totalStage = gm.totalStageCount;
@@ -139,7 +142,7 @@ public static class SaveSystem
         f.statKills = gm.statKills;
 
         f.relics = gm.relics != null ? new List<string>(gm.relics) : new List<string>();
-        f.talents = gm.talents != null ? new List<string>(gm.talents) : new List<string>();
+        f.relicOffers=new List<string>(gm.relicOffers);
         f.eventsSeen = gm.eventsSeen != null ? new List<string>(gm.eventsSeen) : new List<string>();
 
         for (int i = 0; i < gm.playerDeck.Count; i++)
@@ -221,6 +224,8 @@ public static class SaveSystem
             if (f == null || f.version != 2 || f.maxHp <= 0 || f.totalStage < 1 ||
                 f.nodes == null || f.nodes.Count == 0 || f.deck == null || f.deck.Count == 0)
                 return null;
+            if(f.ticket!=null && f.ticket.active && (f.ticket.cards==null || f.ticket.cards.Count!=3 ||
+                f.ticket.cards.Exists(id=>string.IsNullOrEmpty(id)||CardLibrary.Get(id)==null)))return null;
             var ids = new HashSet<int>();
             foreach (SavedNode node in f.nodes)
                 if (node == null || node.layer < 0 || node.layer >= f.totalStage ||
@@ -304,6 +309,7 @@ public static class SaveSystem
         gm.playerMaxHp = Mathf.Max(1, f.maxHp);
         gm.currentPlayerHp = Mathf.Clamp(f.hp, 1, gm.playerMaxHp);
         gm.currentGold = f.gold;
+        gm.ticket=f.ticket;
         gm.supplyFloor = f.supplyFloor;
         gm.water=f.water??new Spillway();
         gm.water.Validate();
@@ -342,29 +348,12 @@ public static class SaveSystem
         }
 
         gm.relics.Clear();
-        if (f.relics != null)
-        {
-            for (int i = 0; i < f.relics.Count; i++)
-            {
-                if (RelicLibrary.Get(f.relics[i]) != null) gm.relics.Add(f.relics[i]);
-            }
-        }
-
-        gm.talents.Clear();
-        if (f.talents != null)
-        {
-            for (int i = 0; i < f.talents.Count; i++)
-            {
-                if (TalentLibrary.Get(f.talents[i]) != null) gm.talents.Add(f.talents[i]);
-            }
-        }
-
-        // 老存档（本能系统之前）没有这条字段：按角色补回出生自带的那一条
-        if (gm.talents.Count == 0)
-        {
-            TalentDef starter = TalentLibrary.StarterFor(gm.InstinctOwner());
-            if (starter != null) gm.talents.Add(starter.Id);
-        }
+        if(f.relics!=null)foreach(string id in f.relics)gm.AddRelic(id);
+        if(f.talents!=null)foreach(string id in f.talents)gm.AddRelic(id);
+        gm.relicOffers.Clear();
+        if(f.relicOffers!=null)foreach(string id in f.relicOffers)
+            if(RelicLibrary.Get(id)!=null && !gm.HasRelic(id) && !gm.relicOffers.Contains(id) && gm.relicOffers.Count<3)
+                gm.relicOffers.Add(id);
 
         // 事件记录：只认 EventLibrary 里还存在的 id（表改过也不至于把老档读炸）
         if (gm.eventsSeen == null) gm.eventsSeen = new List<string>();

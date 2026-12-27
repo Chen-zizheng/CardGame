@@ -31,10 +31,10 @@ namespace CardCombat
         /// <summary>格挡真的吸收了伤害，回收值涨了 Amount 点（清道夫的流派资源）。</summary>
         Reclaimed,
         /// <summary>首领换招时留下的空档，Amount = 空了几格（视图层拿它报一句）。</summary>
-        Breathe, Field, Counterplay, Style
+        Breathe, Field, Counterplay, Style, Relic, Charged, Discharge, Forged, Spilled
     }
 
-    public enum Threat { None, Air, Frost, Echo, Bell }
+    public enum Threat { None=0, Echo=3, Bell=4, Gate=5 }
 
     public struct CombatEvent
     {
@@ -97,7 +97,7 @@ namespace CardCombat
         /// <summary>最后一格结算时回多少灵能。用来做"节奏牌"（花一格换回一点的牌）。</summary>
         public int EnergyGain;
 
-        /// <summary>结算时每 1 点回收值折算多少伤害（百分比）。清运 = 150，废料铲 = 60。</summary>
+        /// <summary>结算时每 1 点回收值折算多少伤害（百分比）。清运 = 140，废料铲 = 40。</summary>
         public int GaugeDamagePercent;
 
         /// <summary>结算后是否把回收值清零。清运是消耗型，废料铲是保留型。</summary>
@@ -122,6 +122,7 @@ namespace CardCombat
         public ActOwner Owner;
         public string CardId;
         public string Name;
+        public bool Emergency;
         public int Start;
         public int End;
         public int Damage;
@@ -143,11 +144,17 @@ namespace CardCombat
         // 回拨只撤未起手动作，退款按扣除短牌返能后的净消耗计算。
         public int Refund;
         public Threat Threat;
-        public string StyleNote;
+        public string StyleNote, RelicNote;
+        // Bound to this specific move, even if a phase change delays it.
+        public bool Intercepted, FetchedHaul;
+        public int SweepGuard;
+        public int ForgedBlock, ShieldAbsorbed;
+        public bool OverloadHit, PerfectHit, ChainFinisher;
         public int Strikes, LastPress;
-        public int HitTotal;
+        public int HitTotal, Reflected;
+        public int TotalImpact => HitTotal+Reflected;
         public int Rift;
-        public bool UsedWatch, UsedBoost, UsedRead, Delayed;
+        public bool UsedReturn, UsedWatch, UsedBoost, UsedRead, Delayed;
         public bool Armor;
         public bool Resolved;
         public bool Cancelled;
@@ -169,6 +176,7 @@ namespace CardCombat
     {
         public Discipline Style;
         public bool Elite;
+        public bool ChapterGate;
         public int FacilityFloor; // 0 保持教学和独立模拟的基础规则
         public int PlayerMaxHp = 65;
         public int EnemyMaxHp = 110;
@@ -220,8 +228,7 @@ namespace CardCombat
         /// <summary>这一局带进来的遗物（RelicLibrary 的 Flag 位）。默认空，旧调用方不受影响。</summary>
         public int Relics;
 
-        /// <summary>这一局选到的天赋（TalentLibrary 的 Flag 位）。默认空，旧调用方不受影响。</summary>
-        public int Talents;
+        public bool LongShift;
 
         public CombatConfig Clone()
         {

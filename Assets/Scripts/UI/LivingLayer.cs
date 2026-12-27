@@ -206,6 +206,26 @@ public sealed class LivingLayer : MaskableGraphic
                     Arc(x,y,7*p,1.6f*p,0,6.28f,.42f,Ice,(1-p)*.6f);
                 }
                 break;
+            case "RegionHalls/0":
+                for(int i=0;i<24;i++)
+                {
+                    float p=Cycle(Seed(i)+t*(.33f+.24f*Seed(i+8)));
+                    Arc(80+Seed(i*3)*416,207+Seed(7*i)*46,11*p,2*p,0,6.28f,.6f,Ice,(1-p)*.71f);
+                }
+                break;
+            case "RegionHalls/1":
+                for(int i=0;i<36;i++)
+                {
+                    float p=Cycle(Seed(i)+t*(.056f+.058f*Seed(i+4)));
+                    Lamp(30+Seed(i*7)*516+11*Sin(i+2*p),247-205*p,3+Seed(i)*3,
+                        i%3==0 ? Pearl : Amber,.83f*Sin(Mathf.PI*p));
+                }
+                break;
+            case "RegionHalls/2":
+                for(int i=0;i<31;i++)
+                    Lamp(87+Seed(i*9)*398,12+Seed(i*37)*151,2.4f,.5f<Seed(i)?Ice:Pearl,
+                        .68f*Mathf.Pow(.5f+.5f*Sin(t*2+i*11),3));
+                break;
             case "battle_bg":
                 Bubbles(288,181,125,124,27,Mint);
                 Bubbles(113,169,16,34,8,Mint);
@@ -301,6 +321,30 @@ public sealed class LivingLayer : MaskableGraphic
 
         switch(key)
         {
+            case "angler":
+            case "coil":
+                Bubbles(131,207,69,123,12,Ice);
+                break;
+            case "tide":
+                Steam(265,74,67,13,Pearl,.18f);
+                Bubbles(103,316,61,88,9,Mint);
+                break;
+            case "pitcher":
+            case "orchid":
+            case "bloom":
+                for(int i=0;i<23;i++)
+                {
+                    float p=Cycle(Seed(i)+t*.19f);
+                    Lamp(198+Sin(i*6.9f+t*.9f)*164,335-282*p,6,
+                        new Color(1,.51f,.72f),.8f*Sin(Mathf.PI*p));
+                }
+                break;
+            case "owl":
+            case "knight":
+            case "seraph":
+                for(int i=0;i<6;i++)Arc(204,200,183,183,t*.23f+i*1.047f,.37f,1.3f,Amber,.53f);
+                if(key=="seraph") Lamp(172,227,35,Amber,pulse);
+                break;
             case EnemyLibrary.Slime:
                 Bubbles(209,270,81,98,11,Mint);
                 Bubbles(243,193,35,52,5,Pearl);
@@ -409,4 +453,3 @@ public sealed class LivingLayer : MaskableGraphic
         mesh=null;
     }
 }
-

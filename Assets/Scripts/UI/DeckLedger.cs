@@ -48,7 +48,7 @@ public sealed class DeckLedger : MonoBehaviour
     void UpdateStyle()
     {
         var style=StyleDef.Get(gm.style);
-        styleButton.text=style==null?"选择流派":"流派    /    "+style.Name+
+        styleButton.text=style==null?"流派":"流派    /    "+style.Name+
             (gm.HasRelic(style.Relic)?"   ·   已联动":"   ·   更换");
     }
 
@@ -74,7 +74,12 @@ public sealed class DeckLedger : MonoBehaviour
         var top=Box(p,"Head",0,398,1150,172);
         Afterglow.Behind(top,1520,315);
         Heading(top,"作战流派",gm.ClassName+"    /    本次值班",12);
-        var note=Label(top,"Policy","每场最多触发两次    ·    战斗外可免费更换    ·    不消耗遗物",0,-60,1150,56,23,Green);
+        var note=Label(top,"Policy","新增或强化适用牌    /    3 点精通    ·    6 点配遗物达上限",0,-60,1150,56,23,Green);
+        if (LongShift.Active)
+        {
+            note.fontSize = 20;
+            note.text = "新增或强化适用牌 +1 点    /    1 点优先补牌    ·    3 点精通    ·    6 点配遗物再升一级";
+        }
         for(int i=0;i<3;i++)
         {
             var def=StyleDef.All[i+(gm.IsDissector?3:0)];
@@ -84,22 +89,40 @@ public sealed class DeckLedger : MonoBehaviour
             var slot=Box(p,"Method"+i,(i-1)*486,-34,448,709);
             InstrumentFace.Add(slot,InstrumentFace.Style.Readout,tint);
             Label(slot,"Name",def.Name,0,290,384,70,42,tint).characterSpacing=12;
-            var sample=FiledCard.Add(slot,CardLibrary.Get(def.Card),1.01f);
-            sample.Face.anchoredPosition=new Vector2(0,122);
+            var sample=FiledCard.Add(slot,CardLibrary.Get(def.Card),.88f);
+            sample.Face.anchoredPosition=new Vector2(0,110);
             sample.GetComponent<CanvasGroup>().blocksRaycasts=false;
             int n=deck.Count(def.Matches);
+            int limit=def.Capacity(deck,linkUp);
+            int points=def.Investment(deck);
+            string progress=limit==5?"已满级":points>=6?"缺"+relic.Name:
+                "再 "+StyleDef.ToNext(points)+" 点"+(limit==4 && !linkUp?" + 遗物":"");
             string count=def.Id==Discipline.Hunt?"引爆 "+n+" 张    /    施加标记 "+deck.Count(DeckNotes.Mark)+" 张":
                 "牌组中有 "+n+" 张适用牌";
-            Label(slot,"Count",count,0,-29,400,40,20,n>0?Grey:new Color32(255,154,119,255));
-            Label(slot,"Rule",def.Rule,0,-88,371,81,24,UiSkin.Ink);
+            Label(slot,"Count",def.Sequence,0,-29,400,40,20,n>0?Grey:new Color32(255,154,119,255));
+            Label(slot,"Rule",def.Effect(linkUp,limit),0,-67,403,48,20,UiSkin.Ink);
+            bool mastered=limit>=4;
+            Label(slot,"Mastery",(mastered?"已精通":"精通后")+" · "+def.Mastery,0,-110,406,46,18,mastered?Green:Gold);
+            if (LongShift.Active)
+            {
+                string priority = def.Id == Discipline.Hunt ? "描记 → 引爆" :
+                    def.Id == Discipline.Salvage ? "格挡 → 回收攻击" :
+                    def.Id == Discipline.Chime ? "即时 → 攻击" :
+                    def.Id == Discipline.Chain ? "多段 → 描记" :
+                    def.Id == Discipline.Hammer ? "重击 → 超频" : "带盾牌 → 攻击";
+                count = "适用 " + n + " 张    /    优先补 " + priority;
+            }
+            var facts = Label(slot,"CountDetail",(def.Id==Discipline.Salvage?"治疗 ":def.Id==Discipline.Chain?"抽牌 ":"每战 ")+limit+" 次    /    "+progress,0,239,385,30,17,Grey);
+            facts.raycastTarget=true;
+            IconTip.Attach(facts.gameObject,def.Name,"投入 "+points+" 点    /    "+count+"\n"+(def.Id==Discipline.Salvage?StyleDef.SalvageGuide:"精通后第二次触发回 1 灵能。"));
             Rail(slot,0,-135,373,Brass);
             var icon=Plate(slot,"Relic",-151,-190,62,62,Color.white);
-            icon.sprite=UiSkin.LoadSprite("Art/Relics/"+relic.Id);
+            icon.sprite=RelicDraft.Art(relic.Id);
             icon.preserveAspect=true;
             IconTip.Attach(icon.gameObject,relic.Name,relic.Desc);
             Label(slot,"RelicName",relic.Name+(linkUp?"    ·    已激活":"    ·    未持有"),42,-170,303,35,20,
                 linkUp?Gold:Grey,TextAlignmentOptions.Left);
-            Label(slot,"Upgrade",def.Linked,42,-212,306,55,18,linkUp?Green:Grey,TextAlignmentOptions.Left);
+            Label(slot,"Upgrade",def.Id==Discipline.Salvage?"清运提前一格截击，过载保留伤害":def.Effect(true,limit),42,-212,306,55,18,linkUp?Green:Grey,TextAlignmentOptions.Left);
             var key=Key(slot,"Equip"+i,on?"当前流派":"选用"+def.Name,0,-288,333,64,23);
             if(on)UiSkin.StyleButton(key,23,Gold,Gold,Deep);
             key.onClick.AddListener(()=>{
@@ -152,11 +175,11 @@ public sealed class DeckLedger : MonoBehaviour
         Label(page,"MatchTitle","牌组联动",-554,-179,364,32,18,Gold,TextAlignmentOptions.Left);
         link=Label(page,"Match","",-554,-245,364,89,22,Green,TextAlignmentOptions.TopLeft);
 
-        for(int i=0;i<8;i++)
+        for(int i=0;i<9;i++)
         {
             int index=i;
-            var tab=Key(page,"Filter"+i,i==0?"全部":i==7?"强化":CardPalette.Label(kinds[i-1]),
-                -265+i*103,309,94,49,21);
+            var tab=Key(page,"Filter"+i,i==0?"全部":i==7?"强化":i==8?"流派":CardPalette.Label(kinds[i-1]),
+                -267+i*91,309,84,49,21);
             tab.onClick.AddListener(()=>{filter=index;Render();});
             tabs.Add(tab);
         }
@@ -181,8 +204,18 @@ public sealed class DeckLedger : MonoBehaviour
         thumb=Plate(track.transform,"Thumb",0,0,5,48,Gold).rectTransform;
         thumb.pivot=thumb.anchorMin=thumb.anchorMax=new Vector2(.5f,1);
         scroll.onValueChanged.AddListener(v=>PositionThumb(v.y));
-        Loadout("遗物",gm.relics,true,-365);
-        Loadout("本能",gm.talents,false,-426);
+        var cabinet=Key(page,"LedgerRelics","遗物匣    "+gm.relics.Count,-608,-393,276,66,23);
+        cabinet.onClick.AddListener(()=>RelicDraft.Cabinet(transform));
+        for(int i=0;i<gm.relics.Count;i++)
+        {
+            string id=gm.relics[i];
+            var r=RelicLibrary.Get(id);
+            if(r==null)continue;
+            float size=gm.relics.Count>12?45:75;
+            var cell=Plate(page,"Item_"+id,-388+(i%12)*94,gm.relics.Count>12?-368-(i/12)*53:-393,size,size,Color.white);
+            cell.sprite=RelicDraft.Art(id);
+            IconTip.Attach(cell.gameObject,r.Name,r.Desc);
+        }
         Render();
     }
 
@@ -204,30 +237,6 @@ public sealed class DeckLedger : MonoBehaviour
         Rail(page,-554,78,366,Brass);
     }
 
-    void Loadout(string label,IList<string> ids,bool relic,float y)
-    {
-        Label(page,"Row",label,-712,y,85,42,21,Gold,TextAlignmentOptions.Left);
-        if(ids==null || ids.Count==0)
-        {
-            Label(page,"Empty","暂未获得",-530,y,250,42,19,Grey,TextAlignmentOptions.Left);
-            return;
-        }
-        float step=Mathf.Min(219,1385f/ids.Count);
-        for(int i=0;i<ids.Count;i++)
-        {
-            var id=ids[i];
-            var r=relic?RelicLibrary.Get(id):null;
-            var t=relic?null:TalentLibrary.Get(id);
-            string caption=r?.Name??t?.Name??id;
-            float x=-630+i*step;
-            var cell=Plate(page,"Item_"+id,x,y,44,44,Color.white);
-            cell.sprite=Resources.Load<Sprite>(relic?"Art/Relics/"+id:"Art/Talents/"+(t?.Icon??id));
-            cell.preserveAspect=true;
-            Label(page,"ItemName",caption,x+step/2+16,y,step-40,41,20,UiSkin.Ink,TextAlignmentOptions.Left);
-            IconTip.Attach(cell.gameObject,caption,r?.Desc??t?.Desc??"");
-        }
-    }
-
     void PositionThumb(float value)
     {
         float h=scroll.viewport.rect.height;
@@ -246,10 +255,11 @@ public sealed class DeckLedger : MonoBehaviour
         sortText.text="排序 · "+sorts[sort];
         foreach(var c in cards){ c.gameObject.SetActive(false);Destroy(c.gameObject); }
         cards.Clear();
-        var subset=deck.Where(c=>filter==0 || (filter==7?CardLibrary.IsUpgraded(c.Id):c.Kind==kinds[filter-1]));
+        var method=StyleDef.Get(gm.style);
+        var subset=deck.Where(c=>filter==0 || (filter==8?method?.Role(c)!=null:filter==7?CardLibrary.IsUpgraded(c.Id):c.Kind==kinds[filter-1]));
         var groups=subset.GroupBy(c=>c.Id);
         if(sort==1)groups=groups.OrderBy(g=>g.First().Cost);
-        if(sort==2)groups=groups.OrderBy(g=>g.First().Duration);
+        if(sort==2)groups=groups.OrderBy(g=>DeckNotes.Slots(gm,g.First()));
         int total=0;
         foreach(var group in groups)
         {
@@ -257,6 +267,12 @@ public sealed class DeckLedger : MonoBehaviour
             total+=amount;
             var def=group.First();
             var card=FiledCard.Add(content,def,1f,amount);
+            if(filter==8)
+            {
+                var tag=Plate(card.Face,"Role",0,47,128,29,Deep);
+                tag.raycastTarget=false;
+                Label(tag.transform,"RoleText",method.Role(def),0,0,124,27,19,Gold).raycastTarget=false;
+            }
             card.name="Entry_"+def.Id;
             card.Face.anchorMin=card.Face.anchorMax=new Vector2(.5f,1);
             card.Face.anchoredPosition=new Vector2((i%5-2)*206,-131-(i/5)*260);
@@ -272,10 +288,11 @@ public sealed class DeckLedger : MonoBehaviour
         PositionThumb(1);
         summary.text=total+" 张    /    "+cards.Count+" 种牌面    ·    相同牌面合并显示"+
             (rows>2?"    ·    滚轮或拖动查看更多":"");
+        if(filter==8)summary.text=method==null?"先选择流派":method.Name+"    /    "+total+" 张    ·    "+cards.Count+" 种";
         if(total==0)
         {
             title.color=Grey;
-            title.text="暂无此类牌";
+            title.text=filter==8 && method==null?"尚未选流派":"暂无此类牌";
             rules.text=link.text=meta.text="";
         }
     }
@@ -285,8 +302,8 @@ public sealed class DeckLedger : MonoBehaviour
         foreach(var c in cards)c.Pin(c==picked);
         title.color=Color.Lerp(CardPalette.Of(card.Kind),Color.white,.33f);
         title.text=card.Name+"  ×"+count;
-        meta.text=CardPalette.Label(card.Kind)+"    /    "+card.Cost+" 灵能    /    "+(card.Instant?"立即生效":card.Duration+" 格");
-        rules.text=CardLibrary.Describe(card);
+        meta.text=CardPalette.Label(card.Kind)+"    /    "+card.Cost+" 灵能    /    "+(card.Instant?"立即生效":DeckNotes.Slots(gm,card)+" 格");
+        CardTerms.Set(rules,DeckNotes.Describe(gm,card));
         link.text=DeckNotes.Link(gm,card);
     }
 }

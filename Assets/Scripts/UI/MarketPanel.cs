@@ -15,12 +15,15 @@ public sealed class MarketPanel : MonoBehaviour
     static MarketPanel current;
     int index;
     bool more;
+    int purchasesPage = -1;
+    static string Points(double value) => (System.Math.Abs(value)<.005 ? 0 : value).ToString("0.##");
+    static string Gain(double value) => (value>=.005 ? "+" : "") + Points(value);
     static int recent;
     Transform frame, page;
     TextMeshProUGUI status;
     string receipt="";
     MarketAsset Selected => MarketSystem.Assets[index];
-    static string Signed(int value)=>value>0?"+"+value:value.ToString();
+
 
 
     public static void Create(Transform canvas)
@@ -74,7 +77,7 @@ public sealed class MarketPanel : MonoBehaviour
             if(c.isRootCanvas && c.renderMode==RenderMode.ScreenSpaceOverlay && (!root || c.sortingOrder>root.sortingOrder))root=c;
         if(root)Open(root.transform);
     }
-    public static void Open(Transform canvas)
+    public static void Open(Transform canvas,string asset=null)
     {
         if(!canvas || current || !Available)return;
         var scene=UnityEngine.SceneManagement.SceneManager.GetActiveScene().name;
@@ -89,7 +92,9 @@ public sealed class MarketPanel : MonoBehaviour
         BattleAudio.Ensure().Play("ui_confirm",.65f);
         current=bg.gameObject.AddComponent<MarketPanel>();
         current.order=bill;
-        current.frame=Box(bg.transform,"Terminal",380,0,922,890,Color.clear).transform;
+        var terminal=Box(bg.transform,"Terminal",0,0,922,890,Deep);
+        UiSkin.Frame(terminal,new Color32(7,23,29,245),new Color32(169,142,99,235),2,18);
+        current.frame=terminal.transform;
         current.index=Mathf.Clamp(recent,0,MarketSystem.Assets.Count-1);
         if(bill!=null)
         {
@@ -108,6 +113,11 @@ public sealed class MarketPanel : MonoBehaviour
                 else if(excess==int.MaxValue && total>most){best=i;most=total;}
             }
             if(best>=0)current.index=best;
+        }
+        if(asset!=null)
+        {
+            int tab=MarketSystem.Assets.FindIndex(a=>a.id==asset);
+            if(tab>=0)current.index=tab;
         }
         if(EventSystem.current)EventSystem.current.SetSelectedGameObject(null);
         current.previousScale=Time.timeScale;
@@ -129,14 +139,8 @@ public sealed class MarketPanel : MonoBehaviour
         market.gameObject.SetActive(false);
         Destroy(market.gameObject);
         market.order?.refresh?.Invoke();
-        if(market.order==null && market.delivered)
-        {
-            PumpRoom.RefreshMap();
-            MountNews(market.transform.parent);
-        }
         return true;
     }
-    bool delivered;
     void OnDestroy(){if(current==this){Resume();current=null;}}
 
     // Retain the original shop and selection. A sale never buys the item.
@@ -148,12 +152,8 @@ public sealed class MarketPanel : MonoBehaviour
         UiSkin.Frame(card,new Color(.018f,.072f,.079f,.94f),new Color(.83f,.65f,.4f,.78f),2,11);
         Transform p=card.transform;
         Label(p,"待支付    /    "+order.name,0,139,521,26,Gold);
-        Label(p,"需要 "+order.price+" 点       手头 "+cash+" 点",0,76,521,24,White);
-        Label(p,gap>0?"还差 "+gap+" 点":"已够支付，购买后余 "+(-gap)+" 点",0,11,521,31,gap>0?Gold:Down);
+        Label(p,gap>0?"还差 "+gap+" 点":"购买后余 "+(-gap)+" 点",0,12,521,31,gap>0?Gold:Down);
         int selling=gap>0 && a.units>0 ? Mathf.Min(a.units,(gap+a.price-1)/a.price) : 0;
-        string hint=gap<=0?"返回后再确认支付":selling>0?"仅卖出所选品种的持仓":"切换到有持仓的品种再卖出";
-        if(gap>LiquidCash)hint="全部持仓可卖 "+LiquidCash+" 点，仍差 "+(gap-LiquidCash)+" 点";
-        Label(p,hint,0,-49,521,20,Quiet);
         if(gap<=0)
         {
             var back=Key("ReturnToPay",order.back,-976,-306,509,65,23,()=>Dismiss());
@@ -169,9 +169,10 @@ public sealed class MarketPanel : MonoBehaviour
     void FitScreen()
     {
         var size=((RectTransform)transform).rect.size;
-        float s=Mathf.Min(1,size.x/1810f,size.y/978f);
+        bool payment=order!=null && order.price>0;
+        float s=Mathf.Min(1,size.x/(payment?1850f:980f),size.y/978f);
         frame.localScale=Vector3.one*s;
-        ((RectTransform)frame).anchoredPosition=new Vector2(380*s,0);
+        ((RectTransform)frame).anchoredPosition=new Vector2(payment?400*s:0,0);
     }
     void OnRectTransformDimensionsChange(){if(frame)FitScreen();}
     static Image Box(Transform root,string id,float x,float y,float w,float h,Color c)
@@ -209,31 +210,31 @@ public sealed class MarketPanel : MonoBehaviour
         page=UiSkin.CreatePanel(frame,"Quotes",Color.clear).transform;
         var a=Selected;
         int cash=GameManager.Instance.currentGold;
-        Label(page,"夜班股市",-255,392,340,46,White);
-        Label(page,"补给点   "+cash,78,391,254,26,Gold,TextAlignmentOptions.Right);
+        var map=order==null && !PauseMenu.MenuVisible && PumpRoom.HasDesk ? FindObjectOfType<MapView>() : null;
+        Label(page,"夜班股市",map?-333:-255,392,map?192:340,46,White);
+        if(map)Key("ServiceDesk",Spillway.Floor==8?"来信":"交货",-115,392,148,54,22,()=>{
+            var canvas=transform.parent;
+            Dismiss();
+            PumpRoom.OpenDesk(canvas,map.RebuildMap);
+        });
+        ShiftIcon.Add(page,ShiftIcon.Shape.Token,46,391,36,Gold);
+        Label(page,cash.ToString(),140,391,121,26,Gold);
         Key("MarketBack",PauseMenu.MenuVisible?"返回菜单":order?.back??"返回地图",337,392,172,54,22,()=>Dismiss());
         for(int i=0;i<MarketSystem.Assets.Count;i++){
             int choice=i;
             var row=MarketSystem.Assets[i];
-            var b=Key("Quote_"+row.id,row.name+"   "+row.price+(row.units==0?"":row.units>0?"  ·  持 "+row.units:"  ·  空 "+(-row.units)),-286+286*i,289,268,69,row.units==0?25:22,()=>{
-                index=recent=choice;more=false;receipt="";Draw();
+            var b=Key("Quote_"+row.id,row.name+"  "+row.price+(row.units==0?"":row.units>0?"  ·  持 "+row.units:"  ·  空 "+(-row.units)),-286+286*i,289,268,69,row.units==0?25:21,()=>{
+                index=recent=choice;more=false;purchasesPage=-1;receipt="";Draw();
             });
             if(i==index){
                 BrassPlate.Fit(b,Gold,White);
                 b.GetComponentInChildren<TextMeshProUGUI>().color=Ink;
             }
         }
-        DrawLineChart(a);
-        bool desk=order==null && !PauseMenu.MenuVisible && !DeckLedger.IsOpen &&
-            !transform.parent.Find("TalentChoice") && !transform.parent.Find("WaterRoom");
-        Orders(a,desk);
+        if (purchasesPage < 0) DrawLineChart(a); else DrawPurchases(a);
         if(order!=null)Payment(a,cash);
-        else if(desk)Dispatch(a);
         bool shorted=a.units<0;
-        string holding=shorted?"卖空 "+(-a.units)+" 份":"持有 "+a.units+" 份";
-        if(shorted)holding+="     /     下层自动买回";
-        if(a.units>0&&a.Basis>0)holding+="     /     "+(a.Floating==0?"与买入价持平":a.Floating>0?"赚 "+a.Floating+" 点":"亏 "+(-a.Floating)+" 点");
-        Label(page,holding,-88,-104,666,24,White);
+        DrawPosition(a);
         Key("More",more?"收起":"更多操作",338,-104,164,50,20,()=>{more=!more;Draw();});
         if(!more){
             bool canBuy=cash>=a.price;
@@ -243,163 +244,127 @@ public sealed class MarketPanel : MonoBehaviour
             var sell=Key("Sell_"+a.id,"卖一份   +"+a.price,216,-198,404,76,26,()=>Trade(false,false));
             sell.interactable=a.units>0;
             BrassPlate.Fit(sell,new Color32(90,57,29,255),Gold);
-            string guide=Final?"已到末层，可以卖出持仓。":
-                shorted?"下层自动买回，涨价会亏损。":
-                a.units>=MarketSystem.MaxLongUnits?"已经持有 6 份，可以等涨价后再卖。":
-                !canBuy?"补给点不足，每份需要 "+a.price+" 点。":
-                MarketSystem.Source(a.id)+"    /    先卸力或挡满 8 增产，单次伤害满 16 减产";
-            Label(page,guide,0,-273,834,21,White,TextAlignmentOptions.Center);
-            Label(page,MarketSystem.Outlook(a),0,-320,834,22,UiSkin.Mint,TextAlignmentOptions.Center);
-            if(a.bars.Count>1)
-            {
-                var bar=a.bars[a.bars.Count-1];
-                Label(page,"本层 "+MarketSystem.Signed(bar.close-bar.open)+" 点    /    "+(a.last??"历史行情"),0,-364,834,19,Quiet,TextAlignmentOptions.Center);
-            }
+            if(Final || shorted)
+                Label(page,Final?"仅可卖出或买回":"下层自动买回，涨价会亏损",0,-271,834,21,White,TextAlignmentOptions.Center);
+            else if(LongShift.Active)
+                Label(page,"第 6 层起，补给机可用一份"+a.name+"换"+(a.id=="glue"?"32 生命":a.id=="ore"?"流派遗物":"流派强化牌"),0,-271,834,21,Down,TextAlignmentOptions.Center);
         }else{
             var sell=Key("Short_"+a.id,"卖空一份",-215,-198,404,76,25,()=>Trade(false,false));
-            sell.interactable=!Final&&a.units<=0&&a.units>-MarketSystem.MaxShortUnits && cash>=MarketSystem.Margin(a);
+            sell.interactable=MarketSystem.CanOpenShort&&a.units<=0&&a.units>-MarketSystem.ShortLimit && cash>=MarketSystem.Margin(a);
             var close=Key("Close_"+a.id,shorted?"全部买回":"全部卖出",215,-198,404,76,25,()=>Trade(false,true));
             close.interactable=a.units!=0&&(!shorted||cash+a.frozen>=-a.units*a.price);
-            Label(page,"每份另押 "+MarketSystem.Margin(a)+" 点，最多 3 份。下层买回退押金，跌赚涨亏。",0,-271,834,21,White,TextAlignmentOptions.Center);
-            Label(page,"冻结 "+MarketSystem.Frozen()+" 点     /     净资产 "+MarketSystem.TotalEquity()+" 点"+
-                (a.Basis>0&&a.units!=0?"     /     均价 "+(a.Basis/(float)Mathf.Abs(a.units)).ToString("0.##"):""),
+            Label(page,!MarketSystem.CanOpenShort?"仅进房前可新增空单。持仓可随时卖出或买回。":"每份押 "+MarketSystem.Margin(a)+" 点，本层上限 "+MarketSystem.ShortLimit+" 份。下层自动买回，跌赚涨亏。",0,-271,834,21,White,TextAlignmentOptions.Center);
+            Label(page,"冻结 "+MarketSystem.Frozen()+" 点     /     净资产 "+MarketSystem.TotalEquity()+" 点",
                 0,-317,834,21,Quiet,TextAlignmentOptions.Center);
-            Label(page,Final?"最后一层只能卖出或买回":MarketSystem.Outlook(a),0,-358,834,20,Gold,TextAlignmentOptions.Center);
         }
         string message=receipt;
         if(message==""&&!string.IsNullOrEmpty(MarketSystem.Settlement))message=MarketSystem.Settlement.Replace("手","份");
-        status=Label(page,message,0,-410,860,21,Gold,TextAlignmentOptions.Center);
+        status=Label(page,message,0,more?-392:-337,860,21,Gold,TextAlignmentOptions.Center);
     }
-    public static void MountNews(Transform canvas)
+    void DrawPosition(MarketAsset a)
     {
-        if(!canvas || !MarketSystem.Ready || !Spillway.FacilityMap)return;
-        var old=canvas.Find("ClinicWire");
-        if(old){old.name="ExpiredNews";old.gameObject.SetActive(false);Destroy(old.gameObject);}
-        int f=MarketSystem.Layer;
-        bool letter=f>=8 && !string.IsNullOrEmpty(MarketSystem.Letter);
-        bool due=f>=6 && f<=7 && MarketSystem.Clinic!=2;
-        bool open=f>=2 && f<=5 && MarketSystem.Clinic==0;
-        bool signed=f>=2 && f<=5 && MarketSystem.Clinic==1;
-        string title=open?"医务室预购    /    五层截止":signed?"已签单    /    六至七层交胶":letter?"医务室来信":due?"医务室收胶    /    七层截止":f==10?"最后一次开市":"夜班行情    /    M";
-        string text=letter?MarketSystem.Letter:due?"交 1 份胶，领取 "+MarketSystem.Bid+" 点":
-            f==10?"进门前可卖出持仓":MarketSystem.Bulletin(1);
-        var key=UiSkin.CreateButton(canvas,"ClinicWire","",Vector2.up,Vector2.up,
-            new Vector2(33,-345),new Vector2(346,letter?142:97),20);
-        BrassPlate.Fit(key,Deep,due?Gold:Quiet);
-        Label(key.transform,title,0,letter?42:19,304,21,due?Gold:Down);
-        var note=Label(key.transform,text,0,letter?-15:-19,304,18,White);
-        note.enableWordWrapping=true;
-        note.rectTransform.sizeDelta=new Vector2(304,letter?81:38);
-        key.onClick.AddListener(()=>{
-            if(!Available || PauseMenu.IsOpen)return;
-            if(due || open || signed)recent=MarketSystem.Assets.FindIndex(a=>a.id=="glue");
-            Open(canvas);
-        });
-    }
-
-    void Orders(MarketAsset a,bool desk)
-    {
-        int f=MarketSystem.Layer;
-        var gm=GameManager.Instance;
-        bool final=f>=10;
-        int phase=MarketSystem.Clinic;
-        bool contract=desk && Spillway.Window && phase!=2;
-        bool offer=contract && f<=5 && phase==0;
-        bool due=contract && f>=6;
-        int cost=MarketSystem.SigningCost, bid=MarketSystem.ContractPrice;
-        int units=MarketSystem.UnitsOf("glue");
-        var p=Box(page,"Wire",-976,233,599,354,Deep);
-        UiSkin.Frame(p,new Color(.016f,.065f,.075f,.92f),new Color(.44f,.72f,.66f,.78f),2,11);
-        Transform panel=p.transform;
-        Label(panel,"值班快讯    /    B"+f.ToString("00"),0,132,524,22,Gold);
-        Label(panel,final?"末班车已进站":MarketSystem.Bulletin(1),0,76,524,28,White);
-        Label(panel,MarketSystem.Intel(a,gm.IsDissector),0,26,524,21,Down);
-        Segment(panel,-260,-12,260,-12,Line,2);
-        if(offer || due)
+        var strip = Box(page,"Position",-90,-104,664,78,new Color32(9,30,34,237));
+        UiSkin.Frame(strip,Deep,Line,1,9);
+        if (a.units == 0)
         {
-            Label(panel,offer?"六至七层交 1 份胶    ·    未签约只收 "+MarketSystem.EmergencyPrice+" 点":
-                (phase==1?"医务室合约":"医务室急救")+"    ·    持胶 "+Mathf.Max(0,units)+" 份，七层截止",0,-50,524,21,White);
-            var button=Key("ClinicDeal",offer?"签单费 "+cost+" 点    /    锁价 "+bid+" 点":
-                units<=0?"先买一份胶    /    收购 "+MarketSystem.Bid+" 点":"交一份胶给医务室    +"+MarketSystem.Bid+" 点",
-                -976,117,522,62,22,()=>{
-                    if(!MarketSystem.ClinicTrade()){status.text="未签收，请检查持仓和存档";return;}
-                    delivered=true;
-                    receipt=offer?"合约已存档    /    六至七层交付一份胶":"医务室已签收    /    八层送药，缺钥匙时补发";
-                    BattleAudio.Ensure().Play("print",.67f);
-                    Draw();
-                });
-            button.interactable=offer?gm.currentGold>=cost:units>0;
-            IconTip.Attach(button.gameObject,"医务室的育儿箱",(offer?"签单费不退。":"")+"完成交付，八层回复 6 生命，缺钥匙时补发。泵房另需一份物资。");
-        }
-        else
-        {
-            string hint=phase==2 && f>=8?"医务室已回信    /    物资送达":phase==2?"医务室已签收    /    八层送药，缺钥匙时补发":
-                contract?"医务室已签约    /    六至七层交 1 份胶，领 "+bid+" 点":
-                f>=8 && phase>=3?"医务室未收到胶    /    九层可收听回信":MarketSystem.Source(a.id)+"    /    战斗决定回收量";
-            Label(panel,hint,0,-59,524,21,Gold);
-            Label(panel,a.id=="glue"?"四至七层囤胶 2 份达两层，可能导致缺货":
-                a.id=="ore"?"矿价影响遗物和追加整备":"蛾粉影响商店和补给机的卡牌价格",0,-117,524,20,Quiet);
-        }
-    }
-    void Dispatch(MarketAsset a)
-    {
-        var run=Spillway.Run;
-        if(!Spillway.FacilityMap || run==null || (!Spillway.Window && !run.Supplied))return;
-        bool sent=run.Supplied;
-        string asset=sent?run.shipment:a.id;
-        var card=Box(page,"Maintenance",-976,-198,599,354,new Color(.018f,.072f,.079f,.93f));
-        UiSkin.Frame(card,new Color(.018f,.072f,.079f,.92f),new Color(.83f,.65f,.4f,.78f),2,11);
-        Transform p=card.transform;
-        Label(p,sent?"已发货    /    零号泵房":"维修队征集    /    七层截止",0,121,523,25,Gold);
-        Label(p,Spillway.Material(asset)+"    ·    "+Spillway.Use(asset),0,59,523,31,White);
-        Label(p,"八层起每场战斗，"+Spillway.Support(asset),0,4,523,22,UiSkin.Mint);
-        if(sent)
-        {
-            Label(p,run.HasKey?"带上钥匙，八层进入隐藏泵房。":"进入泵房还需钥匙，留意交班簿。",0,-64,523,23,White);
-            Label(p,"本班交付完成    /    不再扣货",0,-122,523,20,Quiet);
+            Label(strip.transform,"暂无持仓",0,0,600,23,Quiet,TextAlignmentOptions.Center);
             return;
         }
-        Label(p,"每局限交一次，推动下层需求，不保证涨价",0,-45,523,20,Quiet);
-        var button=Key("Dispatch",a.units>0?"交付一份"+Spillway.Material(a.id)+"    /    不可撤回":"买入一份后可交付",-976,-308,525,67,23,()=>{
-            if(!run.Deliver(a)){status.text="未发货，请检查持仓与存档";return;}
-            delivered=true;
-            receipt=a.name+"  -1 份    /    维修队已签收";
-            BattleAudio.Ensure().Play("print",.73f);
-            Draw();
-        });
-        button.interactable=a.units>0;
+        void Figure(string name, string title, string value, float x, Color tint)
+        {
+            Label(strip.transform,title,x,18,200,17,Quiet,TextAlignmentOptions.Center);
+            var amount = Label(strip.transform,value,x,-13,200,27,tint,TextAlignmentOptions.Center);
+            amount.name=name;
+        }
+        foreach (int x in new[]{-110,110}) Box(strip.transform,"Divider",x,0,1,44,Line);
+        bool shorted=a.units<0;
+        Figure("Held",shorted?"卖空":"持有",Mathf.Abs(a.units)+" 份",-221,White);
+        Figure("MyCost",shorted?"卖空均价":"买入均价",a.KnownCost?Points(a.EntryPrice):"未知",0,Gold);
+        Figure("OpenProfit","持仓盈亏",a.KnownCost?Gain(a.OpenProfit):"—",221,
+            !a.KnownCost || System.Math.Abs(a.OpenProfit)<.005 ? White :
+            a.OpenProfit>0 ? Down : new Color32(255,154,119,255));
     }
+
+    void DrawPurchases(MarketAsset a)
+    {
+        var buys = a.bars.FindAll(b => b.bought > 0);
+        const int perPage = 8;
+        int pages = Mathf.Max(1,(buys.Count+perPage-1)/perPage);
+        purchasesPage = Mathf.Clamp(purchasesPage,0,pages-1);
+        var bg = Box(page,"Purchases",0,95,844,255,new Color32(8,27,31,245));
+        Label(bg.transform,a.name+"  /  买入记录",-219,88,350,24,Gold);
+        Key("PriceHistory","返回走势",323,183,161,49,21,()=>{purchasesPage=-1;Draw();});
+        if (pages>1)
+        {
+            Key("Newer","较新",-28,183,102,46,19,()=>{purchasesPage--;Draw();}).interactable=purchasesPage>0;
+            Label(bg.transform,(purchasesPage+1)+" / "+pages,77,88,85,19,White,TextAlignmentOptions.Center);
+            Key("Older","较早",178,183,100,46,19,()=>{purchasesPage++;Draw();}).interactable=purchasesPage+1<pages;
+        }
+        if (buys.Count==0)
+            Label(bg.transform,a.units>0?"旧存档未记录买入楼层":"暂无买入记录",0,-13,680,23,Quiet,TextAlignmentOptions.Center);
+        for (int i=0;i<perPage;i++)
+        {
+            int index=buys.Count-1-purchasesPage*perPage-i;
+            if (index<0) break;
+            var b=buys[index];
+            int x=i%2==0?-205:205, y=32-42*(i/2);
+            Box(bg.transform,"Row",x,y,389,39,new Color(1,1,1,.045f));
+            Label(bg.transform,"第 "+b.floor+" 层",x-118,y,100,20,Quiet);
+            var record=Label(bg.transform,b.close+" 点  ×  "+b.bought+" 份",x+44,y,236,22,White,TextAlignmentOptions.Right);
+            record.name="BoughtAt"+b.floor;
+        }
+    }
+
     void DrawLineChart(MarketAsset a)
     {
-        var bars=a.bars;
+        var bars=a.bars.Count<=10?a.bars:a.bars.GetRange(a.bars.Count-10,10);
         int n=bars.Count;
         var bg=Box(page,"History",0,95,844,255,new Color(.016f,.059f,.064f,.72f));
-        string reference=a.Basis>0 && a.units!=0 ? "持仓均价 "+(a.Basis/(float)Mathf.Abs(a.units)).ToString("0.#"):
-            "基准价 "+MarketSystem.Standard(a.id);
-        Label(bg.transform,reference+"    /    "+MarketSystem.PriceTag(a),-123,88,544,21,Quiet);
-        Label(bg.transform,"现价 "+a.price+" 点",272,88,246,26,Gold,TextAlignmentOptions.Right);
+        Label(bg.transform,"现价 "+a.price+" 点",-280,88,231,28,Gold);
+        Key("PurchaseHistory","买入记录",323,183,161,49,21,()=>{purchasesPage=0;Draw();});
         int hi=a.price,lo=a.price;
         foreach(var b in bars){hi=Mathf.Max(hi,b.close);lo=Mathf.Min(lo,b.close);}
-        float X(int i)=>n==1?0:Mathf.Lerp(-367,367,i/(float)(n-1));
-        float Y(int price)=>hi==lo?-12:Mathf.Lerp(-57,29,(price-lo)/(float)(hi-lo));
+        float basis = (float)a.EntryPrice;
+        float min=a.KnownCost?Mathf.Min(lo,basis):lo, max=a.KnownCost?Mathf.Max(hi,basis):hi;
+        float X(int i)=>n==1?0:Mathf.Lerp(-362,362,i/(float)(n-1));
+        float Y(float price)=>max==min?-12:Mathf.Lerp(-55,26,(price-min)/(max-min));
         for(int j=0;j<3;j++)Box(bg.transform,"Guide",0,-60+j*46,755,1,Line);
+        if (a.KnownCost)
+        {
+            var rule=Box(bg.transform,"EntryLine",0,Y(basis),754,1,Color.clear);
+            for (int x=-368;x<=368;x+=23) Box(rule.transform,"Dash",x,0,12,2,new Color(1f,.77f,.41f,.68f));
+            IconTip.Attach(rule.gameObject,a.units>0?"买入均价":"卖空均价",Points(a.EntryPrice)+" 点");
+            rule.rectTransform.sizeDelta=new Vector2(754,12);
+        }
         for(int i=0;i<n;i++){
             float x=X(i),y=Y(bars[i].close);
             if(i>0)Segment(bg.transform,X(i-1),Y(bars[i-1].close),x,y,UiSkin.Mint,4);
             var dot=Box(bg.transform,"Price"+i,x,y,i==n-1?16:11,i==n-1?16:11,White);
             UiSkin.Circle(dot,i==n-1?Gold:UiSkin.Mint);
-            if(n>1){
-                Label(bg.transform,""+bars[i].close,x,y+21,76,18,i==n-1?Gold:White,TextAlignmentOptions.Center);
-                Label(bg.transform,bars[i].floor+"层",x,-96,80,18,Quiet,TextAlignmentOptions.Center);
+            bool bought=bars[i].bought>0;
+            if (bought)
+            {
+                var ring=Box(bg.transform,"BuyMark"+bars[i].floor,x,y,21,21,Gold);
+                UiSkin.Circle(ring,Gold);
+                var core=Box(ring.transform,"Core",0,0,11,11,Ink);
+                UiSkin.Circle(core,Ink);
+            }
+            if (n>1 || bought)
+            {
+                var quote=Box(bg.transform,"Quote",x,y+22,75,23,new Color32(8,28,32,220));
+                Label(quote.transform,(bought?"买 ":"")+bars[i].close,0,0,73,18,
+                    bought||i==n-1?Gold:White,TextAlignmentOptions.Center);
+                if (n>1)Label(bg.transform,bars[i].floor+"层",x,-96,80,18,Quiet,TextAlignmentOptions.Center);
             }
         }
-        if(n==1)Label(bg.transform,"到下一层后，就能看到价格变化。",0,-93,746,20,Quiet,TextAlignmentOptions.Center);
     }
     void Trade(bool buy,bool close,int lots=1)
     {
         var a=Selected;
         int before=a.units;
-        int basis=a.Basis;
+        double entry=a.EntryPrice, average=a.longAverage;
+        int barIndex=a.bars.Count-1;
+        MarketBar previousBar=barIndex<0?default:a.bars[barIndex];
         int cash=GameManager.Instance.currentGold,frozen=a.frozen,cost=a.longCost,margin=a.margin;
         bool ok=close?MarketSystem.TryClose(a.id):buy?MarketSystem.TryBuy(a.id,lots):MarketSystem.TrySell(a.id,lots);
         if(!ok){status.text="成交失败，请核对手数和余额";return;}
@@ -408,6 +373,8 @@ public sealed class MarketPanel : MonoBehaviour
             a.frozen=frozen;a.margin=margin;
             a.units=before;
             a.longCost=cost;
+            a.longAverage=average;
+            if (barIndex>=0) a.bars[barIndex]=previousBar;
             GameManager.Instance.currentGold=cash;
             status.text="存档未写入，已撤销本次交易";
             return;
@@ -416,9 +383,9 @@ public sealed class MarketPanel : MonoBehaviour
         string action=close?"平仓":buy?(before<0?"买回":"买入"):(before>0?"卖出":"卖空");
         int traded=Mathf.Abs(a.units-before);
         string slip=a.name+"已"+action+"  "+traded+" 份 × "+a.price;
-        if(basis>0&&Mathf.Abs(before)>Mathf.Abs(a.units)){
-            int profit=(traded*a.price-(basis-a.Basis))*(before<0?-1:1);
-            slip+="    盈亏 "+Signed(profit);
+        if(entry>0&&Mathf.Abs(before)>Mathf.Abs(a.units)){
+            double profit=traded*(a.price-entry)*(before<0?-1:1);
+            slip+="    本次盈亏 "+Gain(profit);
         }
         receipt=slip;
 

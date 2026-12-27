@@ -123,7 +123,7 @@ namespace CardCombat
         public const string Combo = "combo";
         public const string Haste = "haste";
         public const string Overdraw = "overdraw";
-        // 清道夫·回收：把挡下来的伤害存成"回收值"，再一次性砸回去
+        // 清道夫·回收：把挡下来的伤害存成"废料"，再一次性砸回去
         public const string Haul = "haul";
         public const string Compact = "compact";
         public const string Scrap = "scrap";
@@ -148,7 +148,7 @@ namespace CardCombat
             { Steal, Make(Steal, "时间窃取", CardKind.Time, 1, 0) },
             { Rewind, Make(Rewind, "回拨", CardKind.Time, 0, 0) },
             { Overclock, Make(Overclock, "超频", CardKind.Time, 1, 0) },
-            { Freeze, Make(Freeze, "时间冻结", CardKind.Time, 3, 0) },
+            { Freeze, Make(Freeze, "时间冻结", CardKind.Time, 2, 0) },
             { Afterimage, Make(Afterimage, "残影", CardKind.Time, 1, 0) },
             { Advance, Make(Advance, "预支", CardKind.Time, 0, 0) },
             { Repulse, Make(Repulse, "反冲盾", CardKind.Guard, 2, 3, 0, 14) },
@@ -162,7 +162,7 @@ namespace CardCombat
             { Heavy, Make(Heavy, "重击", CardKind.Attack, 2, 4, 18) },
             { Guard, Make(Guard, "格挡", CardKind.Guard, 1, 3, 0, 12) },
             { Barrier, Make(Barrier, "长盾", CardKind.Guard, 2, 5, 0, 14) },
-            { Stagger, Make(Stagger, "卸力", CardKind.Stagger, 3, 2) },
+            { Stagger, Make(Stagger, "卸力", CardKind.Stagger, 1, 1) },
             { Potion, Make(Potion, "回复药水", CardKind.Heal, 1, 2, 0, 0, 9) },
 
             // ---- 战士 ----
@@ -170,7 +170,7 @@ namespace CardCombat
             { Bloodlust, Make(Bloodlust, "嗜血", CardKind.Attack, 1, 3, 12, 0, 0, 0, 3) },
             { Burning, Make(Burning, "燃烧血液", CardKind.Attack, 2, 4, 22, 0, 0, 0, 5) },
 
-            // ---- 清道夫·回收（格挡吸收 → 回收值 → 一次性清算）----
+            // ---- 清道夫·回收（格挡吸收 → 废料 → 一次性清算）----
             { Haul, Make(Haul, "清运", CardKind.Attack, 2, 2, 4,
                 0, 0, 0, 0, 0, 0, 140, true) },
             { Compact, Make(Compact, "压实", CardKind.Guard, 1, 3, 0,
@@ -181,8 +181,8 @@ namespace CardCombat
             // ---- 清道夫·重装（第二批）----
             // 铁墙：一张盖住 4 格，专治霸体招（霸体不能卸力，只能硬挡）。
             { Bulwark, Make(Bulwark, "铁墙", CardKind.Guard, 2, 4, 0, 22) },
-            // 扫拖：介于废料铲（×0.4 保留）与清运（×1.4 清空）之间，保留弹药的中号清算。
-            { Sweep, Make(Sweep, "扫拖", CardKind.Attack, 2, 3, 6,
+            // 磁吸飞轮：介于废料铲（×0.4 保留）与清运（×1.4 清空）之间，保留弹药的中号清算。
+            { Sweep, Make(Sweep, "磁吸飞轮", CardKind.Attack, 2, 3, 6,
                 0, 0, 0, 0, 0, 0, 80, false) },
             // 靠住：小牌，专门塞进一格缝隙，顺便把挡下来的量乘 1.2 存进回收。
             { Brace, Make(Brace, "靠住", CardKind.Guard, 1, 2, 0,
@@ -198,7 +198,7 @@ namespace CardCombat
             // ---- 解剖师·快刀（第二批）----
             // 细针：一格的小刀口，带回血，专门补最后一格。
             { Needle, Make(Needle, "细针", CardKind.Attack, 1, 1, 7, 0, 2) },
-            // 剥皮：两格两段，霓虹灯牌 / 本能·连击每段都吃加成。
+            // 剥皮：两格两段，霓虹灯牌 / 三棱针每段都吃加成。
             { Flay, Make(Flay, "剥皮", CardKind.Attack, 1, 2, 5, 0, 0, 0, 0, 1) },
             // 抽髓：慢一点的高伤 + 回血，把她的续航补上。
             { Siphon, Make(Siphon, "抽髓", CardKind.Attack, 2, 3, 11, 0, 4) },
@@ -295,9 +295,9 @@ namespace CardCombat
             switch (BaseId(d.Id))
             {
                 case Steal: return "起手前推迟 2 格\n每招限延时一次";
-                case Freeze: return "敌方停 3 格\n每招限延时一次";
+                case Freeze: return "冻结 4 格\n抽 1 张牌";
                 case Rewind: return "撤回末张未起手牌\n退实际花费" + (up ? "，再回 1" : "");
-                case Overclock: return "下 3 次单段长攻击\n各缩短 1 格";
+                case Overclock: return "下 3 次长攻击\n各缩短 1 格";
                 case Afterimage: return "复制上次攻击伤害\n" + (up ? "75%" : "50%") + " · 限一次";
                 case Advance: return "灵能 +2\n停自然回复 " + (up ? 2 : 4) + " 格";
                 case Repulse: return duration+" 格 · 格挡 "+block+"\n反弹挡下伤害的一半";
@@ -333,18 +333,19 @@ namespace CardCombat
             {
                 string block = head + "每格最多挡 " + d.Block + " 点伤害。";
                 if (d.GaugeGainMul > 1f)
-                    block += "将挡下伤害的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 转为回收值。";
+                    block += "将挡下伤害的 " + (int)Math.Round(d.GaugeGainMul * new CombatConfig().GaugeAbsorbPercent) + "% 转为废料。";
                 return block;
             }
 
             List<string> effects = new List<string>(4);
             if (d.Damage > 0)
             {
-                string damage = d.Damage.ToString();
+                effects.Add("造成 " + d.Damage + " 点伤害");
                 if (d.GaugeDamagePercent > 0)
-                    damage += " + 回收值 × " + (d.GaugeDamagePercent / 100f).ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
-                effects.Add("造成 " + damage + " 点伤害");
-                if (d.GaugeDamagePercent > 0) effects.Add(d.ConsumeGauge ? "清空回收值" : "保留回收值");
+                {
+                    effects.Add("额外造成废料 "+d.GaugeDamagePercent+"% 的伤害");
+                    effects.Add(d.ConsumeGauge ? "用尽废料" : "不消耗废料");
+                }
             }
             if (d.Heal > 0) effects.Add("回复 " + d.Heal + " 点生命");
             if (d.Draw > 0) effects.Add("抽 " + d.Draw + " 张牌");
@@ -363,7 +364,7 @@ namespace CardCombat
             foreach (var c in Table.Values)
                 if (cardName == c.Name || cardName == c.Name + Up) return cardName == c.Name ? c.Id : UpgradeOf(c.Id);
             if (cardName.Contains("铁墙")) return Bulwark;
-            if (cardName.Contains("扫拖")) return Sweep;
+            if (cardName.Contains("扫拖") || cardName.Contains("磁吸飞轮")) return cardName.EndsWith(Up)?UpgradeOf(Sweep):Sweep;
             if (cardName.Contains("靠住")) return Brace;
             if (cardName.Contains("掏底")) return Dredge;
             if (cardName.Contains("细针")) return Needle;
@@ -399,28 +400,31 @@ namespace CardCombat
             {
                 Add(deck, Basic, 1);
                 Add(deck, Trace, 1);
-                Add(deck, Rupture, 1);
+                Add(deck, Needle, 1);
                 Add(deck, Quick, 1);
-                Add(deck, Combo, 2);
+                Add(deck, Combo, 1);
+                Add(deck, Basic, 1);
                 Add(deck, Steal, 1);
                 Add(deck, Haste, 2);
                 Add(deck, Guard, 2);
                 Add(deck, Barrier, 1);
                 Add(deck, Stagger, 3);
                 Add(deck, Overdraw, 1);
-                Add(deck, Potion, 2);
+                Add(deck, Potion, 1);
+                Add(deck, Basic, 1);
             }
             else
             {
                 Add(deck, Basic, 2);
-                Add(deck, Repulse, 1);
+                Add(deck, Guard, 1);
                 Add(deck, Overclock, 1);
                 Add(deck, Quick, 2);
-                Add(deck, Heavy, 2);
+                Add(deck, Heavy, 1);
+                Add(deck, Basic, 1);
                 Add(deck, Lunge, 1);
-                // 回收三件套先给一张清运、一张压实：不靠奖励牌也能在第一场摸到流派手感。
+                // 保留清运作为回收出口，压实和反冲盾由玩家选入。
                 Add(deck, Haul, 1);
-                Add(deck, Compact, 1);
+                Add(deck, Dredge, 1);
                 Add(deck, Guard, 2);
                 Add(deck, Stagger, 3);
                 Add(deck, Bloodlust, 1);
@@ -450,6 +454,115 @@ namespace CardCombat
 
         private static readonly Dictionary<string, EnemyTemplate> Table = new Dictionary<string, EnemyTemplate>
         {
+            {
+                "angler", new EnemyTemplate
+                {
+                    Id = "angler", Name = "诱灯鱼", MaxHp = 76, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("吞光", 2, 9, 9, false, 1),
+                        new EnemyMove("撕鳍", 1, 8, 7, false, 1),
+                        new EnemyMove("灯坠", 3, 13, 11, false, 2)
+                    }
+                }
+            },
+            {
+                "coil", new EnemyTemplate
+                {
+                    Id = "coil", Name = "管道电鳗", MaxHp = 80, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("窜流", 1, 9, 8, false, 2),
+                        new EnemyMove("电弧", 2, 10, 9, false, 1),
+                        new EnemyMove("放电", 3, 14, 12, false, 3)
+                    }
+                }
+            },
+            {
+                "tide", new EnemyTemplate
+                {
+                    Id = "tide", Name = "潮汐巨钳", MaxHp = 98, Phase2AtPercent = 50, Phase2Breathe = 2,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("钳击", 2, 13, 9, false, 1),
+                        new EnemyMove("排浪", 3, 14, 10, false, 2),
+                        new EnemyMove("锚落", 4, 13, 12, false, 3)
+                    }
+                }
+            },
+            {
+                "pitcher", new EnemyTemplate
+                {
+                    Id = "pitcher", Name = "捕灯笼", MaxHp = 87, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("藤鞭", 2, 11, 9, false, 2),
+                        new EnemyMove("合拢", 3, 14, 11, false, 2),
+                        new EnemyMove("酸雨", 1, 9, 8, false, 1)
+                    }
+                }
+            },
+            {
+                "orchid", new EnemyTemplate
+                {
+                    Id = "orchid", Name = "兰刃螳", MaxHp = 77, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("剪叶", 1, 9, 8, false, 1),
+                        new EnemyMove("刺花", 1, 8, 7, false, 1),
+                        new EnemyMove("折枝", 3, 15, 12, false, 3)
+                    }
+                }
+            },
+            {
+                "bloom", new EnemyTemplate
+                {
+                    Id = "bloom", Name = "千瓣花后", MaxHp = 104, Phase2AtPercent = 50, Phase2Breathe = 2,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("花刺", 2, 12, 10, false, 1),
+                        new EnemyMove("绞藤", 2, 12, 10, false, 1),
+                        new EnemyMove("结苞", 4, 15, 13, false, 3)
+                    }
+                }
+            },
+            {
+                "owl", new EnemyTemplate
+                {
+                    Id = "owl", Name = "巡夜枭", MaxHp = 84, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("俯冲", 2, 12, 9, false, 1),
+                        new EnemyMove("刃羽", 1, 9, 7, false, 1),
+                        new EnemyMove("报时", 3, 15, 11, false, 2)
+                    }
+                }
+            },
+            {
+                "knight", new EnemyTemplate
+                {
+                    Id = "knight", Name = "摆锤骑士", MaxHp = 94, Phase2AtPercent = 50,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("横斩", 2, 12, 9, false, 1),
+                        new EnemyMove("摆击", 4, 16, 12, true, 3),
+                        new EnemyMove("断时", 3, 14, 11, false, 2)
+                    }
+                }
+            },
+            {
+                "seraph", new EnemyTemplate
+                {
+                    Id = "seraph", Name = "终钟天使", MaxHp = 109, Phase2AtPercent = 50, Phase2Breathe = 2,
+                    Moves = new List<EnemyMove>
+                    {
+                        new EnemyMove("落星", 3, 13, 10, false, 2),
+                        new EnemyMove("刻痕", 1, 10, 8, false, 1),
+                        new EnemyMove("星轨", 2, 12, 10, false, 2),
+                        new EnemyMove("鸣钟", 4, 16, 12, false, 3)
+                    }
+                }
+            },
             {
                 Slime, new EnemyTemplate
                 {
@@ -491,12 +604,12 @@ namespace CardCombat
             {
                 Moth, new EnemyTemplate
                 {
-                    Id = Moth, Name = "鳞蛾", MaxHp = 96,
+                    Id = Moth, Name = "鳞蛾", MaxHp = 87,
                     Moves = new List<EnemyMove>
                     {
-                        new EnemyMove("俯冲", 2, 15, 9, false, 0),
-                        new EnemyMove("鳞粉", 1, 11, 8, false, 0),
-                        new EnemyMove("振翅", 2, 18, 11, false, 0)
+                        new EnemyMove("俯冲", 2, 13, 10, false, 0),
+                        new EnemyMove("鳞粉", 1, 10, 9, false, 0),
+                        new EnemyMove("振翅", 2, 16, 11, false, 0)
                     },
                     Phase2AtPercent = 50,
                     Phase2BonusDamage = 1
@@ -537,7 +650,7 @@ namespace CardCombat
         };
 
         /// <summary>图鉴按这个顺序列（字典的 Key 顺序不保证，人工排一下：由弱到强）。</summary>
-        public static readonly string[] Order = { Slime, Eel, Giant, Moth, Tank, Lord };
+        public static readonly string[] Order = { Slime, Eel, Giant, Moth, Tank, Lord, "angler", "coil", "tide", "pitcher", "orchid", "bloom", "owl", "knight", "seraph" };
 
         public static EnemyTemplate Get(string id)
         {
@@ -626,6 +739,7 @@ namespace CardCombat
         public static string NameOf(string speciesId, int stageIndex, int tier, int mapSeed)
         {
             EnemyTemplate t = Get(speciesId);
+            if(tier == 3 && speciesId != Lord) return t.Name;
             EnemyVariant v = EnemyVariants.Pick(stageIndex, tier, SaltForStage(stageIndex, mapSeed));
             return v == null ? t.Name : v.Prefix + t.Name;
         }
@@ -649,14 +763,15 @@ namespace CardCombat
             if (tier < 1) tier = 1;
             if (tier > 3) tier = 3;
 
-            EnemyVariant v = EnemyVariants.Pick(stageIndex, tier, salt);
+            // 区域首领不抽隐藏亚种，玩家可以在重试时学会相同的节奏。
+            EnemyVariant v = tier == 3 && id != Lord ? null : EnemyVariants.Pick(stageIndex, tier, salt);
 
             int stage = stageIndex + 1;   // 入参是 0 基，这里换成"第几层"再算缩放
             // 层数负责"越往下越硬"，档位负责"同一个怪在精英格上不该一样弱"。
             // 十层的斜率比七层平：原来 0.06/层走到 L10 就是 1.54 倍血，最后两层会变成纯数值墙。
             // 精英格的层数缩放封顶在第 8 层：再往上叠，第 9 层的精英会难到 47%（比 Boss 的 52% 还低），
             // 玩家会在临门一脚之前一律绕开精英格。最后那一层的陡坡留给 Boss。
-            int scaleStage = (tier == 2 && stage > 8) ? 8 : stage;
+            int scaleStage = stage<=8 ? stage : 8+(stage-8)/3;
             // 第三版（牌池 16→24 之后重标定）：每个职业只能拿到自己那 6 张职业牌了，
             // 以前 bench 里两个职业共用同一份 8 张池子，等于双方都能抽到对方的王牌（猛袭/连环刺），
             // 曲线是被高估的。按真实牌池重跑后中段掉到 66~74%，所以把斜率压平。
@@ -676,13 +791,15 @@ namespace CardCombat
                 case Tank: hpMul *= 1.05f; break;
                 default: break;
             }
+            if(stage==17 && tier==2 && id==Giant)hpMul*=1.14f;
+            if(stage==8 && tier==2 && id==Tank)hpMul*=1.08f;
             int leadRaw = (tier >= 2 ? 1 : 0) + (v != null ? v.LeadTrim : 0);   // 精英以上预警短一格，反应窗口更紧
             int leadTrim = leadRaw > 1 ? 1 : leadRaw;   // 封顶一格：再短就等于把"看预警"这个玩法拿掉了
 
             EnemyTemplate t = new EnemyTemplate
             {
                 Id = baseT.Id,
-                Name = (v != null ? v.Prefix : "") + baseT.Name + (tier == 3 ? " · 母体" : tier == 2 ? " · 精英" : ""),
+                Name = tier == 3 && id != Lord ? baseT.Name : (v != null ? v.Prefix : "") + baseT.Name + (tier == 3 ? " · 母体" : tier == 2 ? " · 精英" : ""),
                 MaxHp = Math.Max(1, (int)Math.Round(baseT.MaxHp * hpMul)),
                 Phase2AtPercent = baseT.Phase2AtPercent,
                 Phase2BonusDamage = baseT.Phase2BonusDamage,

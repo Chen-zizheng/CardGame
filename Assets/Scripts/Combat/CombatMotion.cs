@@ -4,7 +4,7 @@ using UnityEngine.UI;
 // All paths use the combat canvas coordinates. No physics RNG or unscaled timers.
 public sealed class CombatMotion : MaskableGraphic
 {
-    public enum Cue { Flight, Rail, Cut, Hit, Guard, Parry, Mend, Ink, Assault }
+    public enum Cue { Flight, Rail, Cut, Hit, Guard, Parry, Mend, Ink, Assault, Coil, Slug, Fracture }
     Cue cue;
     Vector2 origin, end;
     float age, duration, weight, sign;
@@ -147,6 +147,8 @@ public sealed class CombatMotion : MaskableGraphic
                     Spark(vh,center+top*6,side*6,5,Fade(Color.white,a));
                 }
                 break;
+            case "coil":
+            case "angler":
             case CardCombat.EnemyLibrary.Eel:
                 for(int j=-1;j<=1;j++)
                 {
@@ -162,6 +164,9 @@ public sealed class CombatMotion : MaskableGraphic
                     }
                 }
                 break;
+            case "pitcher":
+            case "orchid":
+            case "bloom":
             case CardCombat.EnemyLibrary.Moth:
                 for(int j=-2;j<=2;j++)
                 {
@@ -174,6 +179,7 @@ public sealed class CombatMotion : MaskableGraphic
                         Spark(vh,tip+side*(52*i+t*93)+top*Mathf.Sin(3.4f*i+j+t*8)*31,dir*11,7,Fade(tint,a*.89f));
                 }
                 break;
+            case "tide":
             case CardCombat.EnemyLibrary.Giant:
                 for(int j=0;j<13;j++)
                 {
@@ -224,10 +230,78 @@ public sealed class CombatMotion : MaskableGraphic
         }
     }
 
+    // Rotating collector segments shrink on charge. At contact they burst out
+    // along the direction of the shot, then fragments fall under gravity.
+    void PressPath(VertexHelper vh,float t)
+    {
+        Color core=new Color32(255,249,203,255);
+        Color teal=new Color32(93,255,225,255);
+        float left=1-t;
+        if(cue==Cue.Slug)
+        {
+            float p=Mathf.SmoothStep(0,1,Mathf.Min(1,t*1.35f));
+            var head=Vector2.Lerp(origin,end,p);
+            var tail=Vector2.Lerp(origin,end,Mathf.Pow(t,3));
+            Line(vh,tail,head,0,85,Fade(color,0),Fade(color,.23f));
+            Line(vh,tail,head,0,27,Fade(teal,.4f),color);
+            Line(vh,tail,head,0,10,Fade(core,.1f),core);
+            for(int i=-1;i<=1;i+=2){
+                var edge=Vector2.up*i*32f;
+                Line(vh,tail+edge*1.6f,head+edge*.4f,1,6,Fade(teal,0),teal);
+                Spark(vh,head+edge*.42f,Vector2.right*38,12,core);
+            }
+            return;
+        }
+        bool blast=cue==Cue.Fracture;
+        float radius=blast ? (40+155*(1-left*left))*weight : 51+164*left*left;
+        float alpha=blast?left*left:Mathf.Sin(Mathf.PI*Mathf.Sqrt(t));
+        for(int ring=0;ring<2;ring++)
+        {
+            float rad=radius*(ring==0?1:.76f);
+            float spin=(ring==0?1:-1)*t*1.3f;
+            for(int i=0;i<96;i++)
+            {
+                if(i%12>8)continue;
+                Color ink=Fade(ring==0?color:teal,alpha);
+                Vector2 a=origin+Unit(spin+i*Tau/96)*rad;
+                Vector2 b=origin+Unit(spin+(i+1)*Tau/96)*rad;
+                Line(vh,a,b,15,15,Fade(ink,.15f),Fade(ink,.15f));
+                Line(vh,a,b,i%12==0?8:3,3,ink,ink);
+                if(i%12==0)Spark(vh,a,(a-origin).normalized*15f,6,Fade(core,alpha));
+            }
+        }
+        int count=blast?44:20;
+        for(int i=0;i<count;i++)
+        {
+            float k=(i*17%29)/29f;
+            var axis=Unit(i*2.39996f+.2f);
+            Vector2 point;
+            if(blast)
+            {
+                var velocity=(axis+Vector2.right*.35f)*(270+650*k)*weight;
+                point=origin+velocity*age+Vector2.down*(490*age*age);
+                axis=(velocity+Vector2.down*980*age).normalized;
+            }
+            else
+            {
+                axis=Unit(i*2.39996f+t*1.55f);
+                point=origin+axis*(35+(145+90*k)*left*left);
+            }
+            Color spark=Fade(i%4==0?teal:i%3==0?core:color,alpha);
+            Spark(vh,point,axis*(5+35*k)*left,2+6*k,spark);
+        }
+        if(blast)
+        {
+            Spark(vh,origin,Vector2.right*370*left,32*left,Fade(core,alpha));
+            Spark(vh,origin,Vector2.up*175*left,15*left,Fade(core,alpha));
+        }
+    }
+
     protected override void OnPopulateMesh(VertexHelper vh)
     {
         vh.Clear();
         float t = Mathf.Clamp01(age / duration);
+        if(cue==Cue.Coil || cue==Cue.Slug || cue==Cue.Fracture){PressPath(vh,t);return;}
         if (cue == Cue.Assault) { EnemyPath(vh,t); return; }
         if (cue == Cue.Flight || cue == Cue.Cut) { Ribbon(vh,t); return; }
         float fade = 1f-t;

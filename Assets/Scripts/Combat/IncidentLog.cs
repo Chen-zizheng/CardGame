@@ -36,7 +36,7 @@ public static class IncidentLog
             switch(e.Kind)
             {
                 case CombatEventKind.PlayerHurt: note=e.Label+" -"+e.Amount; break;
-                case CombatEventKind.Interrupted: note="卸力成功"; break;
+                case CombatEventKind.Interrupted: note=e.Amount==1?"清运截击":"卸力成功"; break;
                 case CombatEventKind.Blocked: note="格挡 "+e.Amount; break;
                 case CombatEventKind.Healed: note="恢复 "+e.Amount; break;
                 case CombatEventKind.EnemyHurt: note="造成 "+e.Amount; break;

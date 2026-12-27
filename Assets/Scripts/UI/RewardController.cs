@@ -1,4 +1,5 @@
 using static SalvageLayout;
+using System.Linq;
 using DG.Tweening;
 using UnityEngine;
 using UnityEngine.UI;
@@ -7,6 +8,15 @@ using System.Collections.Generic;
 using UnityEngine.SceneManagement;
 using CardCombat;
 
+[System.Serializable]
+public class RewardTicket
+{
+    public bool active,chooseRelic;
+    public List<string> cards=new List<string>();
+    public List<string> labels=new List<string>();
+    public string payout,relic,styleReport; // Old save fields
+    public int earned,restored;
+}
 public class RewardController : MonoBehaviour
 {
     [Header("UI 引用")]
@@ -17,22 +27,39 @@ public class RewardController : MonoBehaviour
     [Tooltip("跳过按钮 (不选牌直接走)")]
     public Button skipButton;
 
-    private readonly List<string> captions = new List<string>();
-    // Hand-off lives for one scene change. The run has already received these amounts.
-    static string payout;
-    static string relic;
-    public static void NoteVictory(int income,int restored,string id)
+    // Amounts have already been applied. A resumed reward only displays the balance.
+    public const int EliteGold=40, ExtraGold=25;
+    static RewardTicket fresh;
+    Pocket pocket;
+    void LateUpdate()
     {
-        payout="补给点 +"+income+(restored>0?"    ·    生命 +"+restored:"    ·    生命未变");
-        if(!string.IsNullOrEmpty(MarketSystem.BattleReport))payout+="     /     "+MarketSystem.BattleReport;
-        relic=id;
+        if(leaving || MarketPanel.IsOpen)return;
+        pocket?.Sync(GameManager.Instance);
+        if(pass && LongShift.Gate(GameManager.Instance.currentStageIndex))
+        {
+            var a=GateShare(GameManager.Instance);
+            if(a!=shownShare)ShowPass(a);
+        }
+    }
+    public static void NoteVictory(int income,int restored,string id,CombatSim battle=null,bool offer=false)
+    {
+        fresh=GameManager.Instance.ticket=Roll(null,id);
+        fresh.chooseRelic=offer;
+        fresh.earned=income;
+        fresh.restored=restored;
     }
 
     RectTransform page;
     Transform canvas;
     CanvasGroup shade;
     Image curtain;
-    Button deck;
+    Button deck,pass;
+    MarketAsset shownShare;
+    void ShowPass(MarketAsset a)
+    {
+        shownShare=a;
+        pass.GetComponentInChildren<TextMeshProUGUI>().text=a==null?"跳过选牌":"放弃选牌换 "+a.name+" ×1";
+    }
     bool leaving;
     readonly List<FiledCard> choices=new List<FiledCard>();
     readonly List<RectTransform> seats=new List<RectTransform>();
@@ -40,44 +67,47 @@ public class RewardController : MonoBehaviour
     private void Start()
     {
         var gm=GameManager.Instance;
+        var ticket=gm.ticket;
+        if(ticket?.active!=true)ticket=gm.ticket=Roll(null,null);
+        var relic=ticket.relic;
         canvas=cardGridParent.GetComponentInParent<Canvas>().transform;
         ScreenLayout.ApplyReward(canvas.GetComponent<Canvas>(),cardGridParent,skipButton);
         var bg=UiSkin.CreatePanel(canvas,"AfterBattle",new Color(.013f,.058f,.067f,.48f));
         bg.raycastTarget=true;
         shade=bg.gameObject.AddComponent<CanvasGroup>();
         page=Surface(bg.transform,"Salvage");
-        var header=Box(page,"Receipt",0,389,1120,204);
-        Afterglow.Behind(header,1540,409);
-        Heading(header,"战后补给","B"+gm.currentStageIndex.ToString("00")+"    /    "+Facility.Zone(gm.currentStageIndex),-2);
-        Label(header,"Payout",payout??"当前补给点  "+gm.currentGold,0,-64,974,44,26,Green);
+        pocket=new Pocket(page,-588,428);
+        bool show=ReferenceEquals(ticket,fresh);
+        pocket.Sync(gm,show?ticket.restored:0,show?ticket.earned:0);
+        fresh=null;
+        var header=Box(page,"Receipt",0,342,1120,150);
+        Afterglow.Behind(header,1400,320);
+        bool upgraded=ticket.cards.Count>0 && ticket.cards.TrueForAll(CardLibrary.IsUpgraded);
+        string title=LongShift.Gate(gm.currentStageIndex)?"首领奖励":"精英奖励";
+        Heading(header,upgraded?title:"选择卡牌","",-6);
         var award=string.IsNullOrEmpty(relic)?null:RelicLibrary.Get(relic);
-        var observation=payout==null ? null : ObservationBook.Latest;
-        if(award!=null || !string.IsNullOrEmpty(observation))
+        if(!ticket.chooseRelic && award!=null)
         {
-            var strip=Plate(page,"Findings",0,252,890,48,new Color32(9,24,28,226));
-            UiSkin.Frame(strip,Deep,Brass,1,9);
-            if(award!=null)
-            {
-                float x=string.IsNullOrEmpty(observation)?0:-192;
-                var icon=Plate(strip.transform,"NewRelic",x-145,0,42,42,Color.white);
-                icon.sprite=Resources.Load<Sprite>("Art/Relics/"+relic);
-                icon.preserveAspect=true;
-                IconTip.Attach(icon.gameObject,award.Name,award.Desc);
-                Label(strip.transform,"RelicName","获得遗物  ·  "+award.Name,x+14,0,266,38,21,Gold);
-            }
-            if(!string.IsNullOrEmpty(observation))
-                Label(strip.transform,"Observation",observation,award==null?0:194,0,435,38,21,UiSkin.Mint);
+            var p=Box(page,"Findings",621,428,340,74);
+            InstrumentFace.Add(p,InstrumentFace.Style.Readout,Gold);
+            var icon=Plate(p,"NewRelic",-101,0,53,53,Color.white);
+            icon.sprite=RelicDraft.Art(relic);
+            icon.preserveAspect=true;
+            IconTip.Attach(icon.gameObject,award.Name,award.Desc);
+            Label(p,"RelicName",award.Name,34,0,184,47,26,Gold);
         }
-        payout=relic=null;
         deck=Key(page,"RewardDeck","查看牌库    "+gm.playerDeck.Count+" 张",-218,-446,312,65,24);
         deck.onClick.AddListener(()=>{if(!leaving)DeckLedger.Open(canvas,true);});
-        var skip=Key(page,"PassReward","跳过选牌",218,-446,312,65,24);
-        skip.onClick.AddListener(()=>Leave(-1,null));
+        var share=GateShare(gm);
+        pass=Key(page,"PassReward","",218,-446,326,65,24);
+        ShowPass(share);
+        pass.onClick.AddListener(()=>Leave(-1,null));
         var footer=Box(page,"Footer",0,-404,984,168);
         Afterglow.Behind(footer,1250,238);
         footer.SetSiblingIndex(deck.transform.GetSiblingIndex());
-        instruction=Label(footer,"Instruction","",0,21,1050,40,24,Gold);
-        GenerateRewards();
+        for(int i=0;i<ticket.cards.Count;i++){
+            Deal(DeckFactory.FromId(ticket.cards[i]),i,ticket.cards.Count);
+        }
         RefreshMethods();
 
         curtain=UiSkin.CreatePanel(canvas,"Blackout",new Color32(4,17,21,255));
@@ -85,28 +115,16 @@ public class RewardController : MonoBehaviour
     }
 
     readonly List<CardDef> presented=new List<CardDef>();
-    TextMeshProUGUI instruction;
     bool FirstOffer => GameManager.Instance.currentStageIndex==1 && GameManager.Instance.style==Discipline.None;
 
     public void RefreshMethods()
     {
         var gm=GameManager.Instance;
-        var active=StyleDef.Get(gm.style);
-        instruction.text=FirstOffer?"选牌同时启用流派    ·    之后可在牌库免费更换":
-            active==null?"选一张加入牌组    ·    牌库可选流派":"当前流派    /    "+active.Name+
-            (gm.HasRelic(active.Relic)?"    ·    "+RelicLibrary.Get(active.Relic).Name+"已联动":"    ·    可在牌库更换");
         for(int i=0;i<presented.Count;i++)
         {
-            var def=presented[i];
-            var note=seats[i].Find("Pairing");
-            var route=note.Find("Route").GetComponent<TextMeshProUGUI>();
-            var effect=note.Find("Link").GetComponent<TextMeshProUGUI>();
-            var method=FirstOffer?StyleDef.All[i+(gm.IsDissector?3:0)]:active;
-            bool related=method!=null && method.Matches(def);
-            int copies=DeckNotes.Count(gm,c=>CardLibrary.BaseId(c.Id)==CardLibrary.BaseId(def.Id));
-            route.text=(related?method.Name:captions[i])+"    /    "+(FirstOffer?"每场最多 2 次":copies==0?"尚未持有":"已有 "+copies+" 张");
-            route.color=related?Green:Gold;
-            effect.text=related?method.Effect(gm.HasRelic(method.Relic)):DeckNotes.Link(gm,def);
+            var card=presented[i];
+            if(card.HitsPerTick>0)
+                choices[i].PreviewReward(card,FirstOffer ? CardLibrary.BaseId(card.Id)==CardLibrary.Flay : gm.style==Discipline.Chain);
         }
     }
 
@@ -114,24 +132,14 @@ public class RewardController : MonoBehaviour
     {
         var def=DeckNotes.Resolve(card);
         float x=(i-(count-1)*.5f)*438;
-        var seat=Box(page,"Offer"+i,x,-60,408,564);
+        var seat=Box(page,"Offer"+i,x,-27,408,564);
         seats.Add(seat);
-        var paper=Box(seat,"Pairing",0,-225,406,117);
-        InstrumentFace.Add(paper,InstrumentFace.Style.Readout,CardPalette.Of(def.Kind));
         presented.Add(def);
-        Label(paper,"Route","",0,27,370,37,22,Gold);
-        Label(paper,"Link","",0,-20,359,54,20,UiSkin.Ink);
-        var print=FiledCard.Add(seat,def,1.79f);
+        var print=FiledCard.Add(seat,def,1.94f);
         choices.Add(print);
         print.name="Pick"+i;
-        print.Face.anchoredPosition=Vector2.up*59;
+        print.Face.anchoredPosition=Vector2.zero;
         print.Button.onClick.AddListener(()=>Leave(i,card));
-        print.focus=hot=>{
-            if(leaving)return;
-            print.Face.DOKill();
-            float y=hot && LivingLayer.Enabled?74f:59f;
-            print.Face.DOAnchorPosY(y,.12f).SetEase(Ease.OutQuad);
-        };
         var group=seat.gameObject.AddComponent<CanvasGroup>();
         if(!LivingLayer.Enabled)return;
         float delay=.06f*i;
@@ -139,14 +147,22 @@ public class RewardController : MonoBehaviour
         seat.anchoredPosition+=Vector2.down*88;
         seat.localRotation=Quaternion.Euler(0,0,(1-i)*6);
         var seq=DOTween.Sequence().SetTarget(this).SetDelay(delay);
-        seq.Append(seat.DOAnchorPosY(-60,.34f).SetEase(Ease.OutCubic));
+        seq.Append(seat.DOAnchorPosY(-27,.34f).SetEase(Ease.OutCubic));
         seq.Join(seat.DOLocalRotate(Vector3.zero,.32f).SetEase(Ease.OutCubic));
         seq.Join(group.DOFade(1,.17f));
     }
 
+    static MarketAsset GateShare(GameManager gm)
+    {
+        if(!LongShift.Gate(gm.currentStageIndex))return null;
+        var a=MarketSystem.ForEnemy(gm.currentStageIndex==8?"tide":"bloom");
+        return a!=null && a.units>=0 && a.units<MarketSystem.MaxLongUnits?a:null;
+    }
+
     void Leave(int index,CardData card)
     {
-        if(leaving || DeckLedger.IsOpen || PauseMenu.IsOpen)return;
+        if(leaving || DeckLedger.IsOpen || PauseMenu.IsOpen || MarketPanel.IsOpen)return;
+        var share=card==null?GateShare(GameManager.Instance):null;
         leaving=true;
         shade.interactable=false;
         DOTween.Kill(this);
@@ -177,13 +193,32 @@ public class RewardController : MonoBehaviour
         }
         seq.Append(curtain.DOFade(1,.135f));
         seq.OnComplete(()=>{
+            var gm=GameManager.Instance;
+            var previous=gm.ticket;
+            int basis=share?.longCost??0;
+            double average=share?.longAverage??0;
+            if(share!=null)share.Grant();
+            var oldStyle=gm.style;
             if(card!=null)
             {
-                var gm=GameManager.Instance;
-                if(FirstOffer)gm.style=StyleDef.All[index+(gm.IsDissector?3:0)].Id;
+                if(FirstOffer)
+                {
+                    gm.style=StyleDef.All.FirstOrDefault(s=>s.Doctor==gm.IsDissector && s.Card==CardLibrary.BaseId(card.id))?.Id??gm.style;
+                }
                 gm.AddCardToDeck(card);
             }
-            SaveSystem.Save();
+            bool offered=previous.chooseRelic && RelicDraft.Queue(gm);
+            gm.ticket=null;
+            if(!SaveSystem.Save()){
+                if(share!=null){share.units--;share.longCost=basis;share.longAverage=average;}
+                gm.ticket=previous;
+                gm.style=oldStyle;
+                if(offered)gm.relicOffers.Clear();
+                if(card!=null)gm.playerDeck.RemoveAt(gm.playerDeck.Count-1);
+                Debug.LogWarning("未能保存选牌，保留原奖励");
+                SceneManager.LoadScene("RewardScene");
+                return;
+            }
             MapView.ArrivingFromReward=true;
             SceneManager.LoadScene("MapScene");
         });
@@ -209,19 +244,22 @@ public class RewardController : MonoBehaviour
         }
     }
 
-    private void GenerateRewards()
+    static bool FastRiposte(CardDef card) => card.Kind==CardKind.Attack &&
+        card.Duration<=2 && card.GaugeDamagePercent==0;
+
+    static RewardTicket Roll(string report,string drop)
     {
         if (GameManager.Instance == null || GameManager.Instance.allAvailableCards.Count == 0)
         {
             Debug.LogError("【RewardController】GameManager为空，或者总卡池(allAvailableCards)里没有配置任何卡牌！");
-            return;
+            throw new System.InvalidOperationException("缺少奖励池");
         }
-
+        var result=new RewardTicket{active=true,payout=report,relic=drop};
         // 1. 从总卡池中拷贝一份临时列表，用于随机抽取
         List<CardData> pool = new List<CardData>(GameManager.Instance.allAvailableCards);
         List<CardData> selectedCards = new List<CardData>();
 
-        // 首战明确展示三条路线，后续保留随机选牌和跨路线组合。
+        // 首张奖励牌自动激活对应能力。
         void Offer(string label, System.Predicate<CardData> matches)
         {
             if (pool.Count == 0) return;
@@ -229,7 +267,7 @@ public class RewardController : MonoBehaviour
             if (options.Count == 0) { options = pool; label = "补充"; }
             var card = options[Random.Range(0, options.Count)];
             selectedCards.Add(card);
-            captions.Add(Route(card.id,label));
+            result.labels.Add(Route(card.id,label));
             pool.Remove(card);
         }
         var gm = GameManager.Instance;
@@ -250,15 +288,39 @@ public class RewardController : MonoBehaviour
         }
         else
         {
+            // 精英的一个席位补连招需要的牌，保留时间牌和自由位。
             var active=StyleDef.Get(gm.style);
-            if(active!=null && active.Id!=Discipline.Chime && Random.value<.5f)
+            bool guide=active!=null && (gm.currentStageIndex==2 || gm.currentEnemyLevel==3);
+            bool support=active!=null && (guide || gm.currentEnemyLevel==2);
+            // Balance the pair in the deck, counting upgraded cards as one copy.
+            if(support && active.Id==Discipline.Chain &&
+                gm.playerDeck.Count(c=>active.Matches(DeckNotes.Resolve(c))) >=
+                2*gm.playerDeck.Count(c=>CardLibrary.BaseId(c.id)==CardLibrary.Trace))
+                Offer("描记",c=>c.id==CardLibrary.Trace);
+            else if(support && active.Id==Discipline.Riposte &&
+                3*gm.playerDeck.Count(c=>c.kind==CardKind.Guard)>=gm.playerDeck.Count)
+                Offer("反击",c=>FastRiposte(DeckNotes.Resolve(c)));
+            else if(support && active.Id==Discipline.Chime)
+                Offer("残响",c=>DeckNotes.Resolve(c).Instant);
+            else if(support && active.Id==Discipline.Hunt &&
+                gm.playerDeck.Count(c=>CardLibrary.BaseId(c.id)==CardLibrary.Trace)<=
+                gm.playerDeck.Count(c=>CardLibrary.BaseId(c.id)==CardLibrary.Rupture))
+                Offer("描记",c=>c.id==CardLibrary.Trace);
+            else if(active!=null && gm.currentEnemyLevel==2)
+                Offer(active.Name,c=>active.SupportsCounter(DeckNotes.Resolve(c)));
+            else if(guide && active.Id==Discipline.Salvage && gm.currentStageIndex==2)
+                Offer("回收",c=>DeckNotes.Resolve(c).GaugeGainMul>1f);
+            else if(guide && active.Id!=Discipline.Chime)
                 Offer(active.Name,c=>active.Matches(DeckNotes.Resolve(c)));
             else Offer("职业", c => DeckFactory.ClassOnly(c.id, gm.IsDissector));
-            Offer("时间", c => c.kind == CardKind.Time);
+            if(support && active.Id==Discipline.Chime)
+                Offer("收招",c=>c.kind==CardKind.Attack && DeckNotes.Resolve(c).Duration>=2);
+            else Offer("时间", c => c.kind == CardKind.Time);
             Offer("补充", c => true);
         }
 
         // 3. 生成UI实体
-        for (int i=0;i<selectedCards.Count;i++) Deal(selectedCards[i],i,selectedCards.Count);
+        foreach(var card in selectedCards)result.cards.Add(gm.currentEnemyLevel>=2?CardLibrary.UpgradeOf(card.id):card.id);
+        return result;
     }
 }

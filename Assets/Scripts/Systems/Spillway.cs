@@ -14,11 +14,11 @@ public sealed class Spillway
     public bool Door=>HasKey && Supplied && outcome==0;
     public static Spillway Run=>GameManager.Instance?.water;
     public static int Floor=>MapManager.Instance ? MapManager.Instance.VisitedDepth+1 : 0;
-    public static bool FacilityMap=>MapManager.Instance && MapManager.Instance.mapConfig.totalLayers==10 &&
+    public static bool FacilityMap=>MapManager.Instance && (MapManager.Instance.mapConfig.totalLayers==10 || LongShift.Active) &&
         MapManager.Instance.GetNodesByLayer(5).Exists(n=>n.nodeType==MapNodeType.Lab);
     public static bool IsCareerEvent(string id)=>id=="water_2_sweeper" || id=="water_2_doctor" ||
         id=="water_4_sweeper" || id=="water_4_doctor";
-    public static bool Career(int floor)=>FacilityMap && (floor==2 || floor==4 && !Run.HasKey);
+    public static bool Career(int floor)=>FacilityMap && floor==4 && !Run.HasKey;
     public static string CareerTitle=>GameManager.Instance.IsDissector?"会呼吸的玻片":"下水道里的手";
     public static string Support(string id)=>id=="glue"?"开场多抽 1 张牌":id=="ore"?"初始灵能 +1":"自动抽牌间隔缩短 1 格";
     public static string Material(string id)=>id=="glue"?"密封胶":id=="ore"?"矿石":"蛾粉";
@@ -101,7 +101,7 @@ public sealed class Spillway
     const string Archive="Shift.Water.Endings.v1";
     public static readonly string[] Titles={"照常交班","放流之夜","全站广播"};
     public static readonly string[] Cards={CardLibrary.Rewind,CardLibrary.Freeze,CardLibrary.Afterimage};
-    public static readonly string[] Help={"撤回末张未起手的牌，退还灵能","让敌方停 3 格，每招限延时一次","复制上次攻击的一半伤害"};
+    public static readonly string[] Help={"撤回末张未起手的牌，退还灵能","冻结敌人 4 格，抽 1 张牌","复制上次攻击的一半伤害"};
     public static bool Known(int i)=>(PlayerPrefs.GetInt(Archive,0)&(1<<i))!=0;
     public string Record()
     {

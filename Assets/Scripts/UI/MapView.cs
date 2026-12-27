@@ -114,7 +114,26 @@ public class MapView : MonoBehaviour
 
     }
 
-    internal static bool ArrivingFromReward;
+    internal static bool ArrivingFromReward,GuardUpgrade;
+    System.Collections.IEnumerator ShowGuardUpgrade(int floor)
+    {
+        yield return null;
+        while(canvas && (canvas.transform.Find("Crossing") || canvas.transform.Find("RelicChoice")))yield return null;
+        if(!canvas || Spillway.Floor!=floor)yield break;
+        var pane=SalvageLayout.Plate(canvas.transform,"GuardUpgrade",0,0,400,153,new Color32(6,23,29,253));
+        UiSkin.Frame(pane,new Color32(6,23,29,253),SalvageLayout.Gold,2,18);
+        var group=pane.gameObject.AddComponent<CanvasGroup>();
+        group.blocksRaycasts=false;
+        var rect=pane.rectTransform;
+        rect.anchorMin=rect.anchorMax=rect.pivot=Vector2.one;
+        rect.anchoredPosition=new Vector2(-46,-200);
+        rect.localScale=Vector3.one*Mathf.Min(1,((RectTransform)canvas.transform).rect.width/1650);
+        SalvageLayout.Label(pane.transform,"Skill","应急防御升级",0,32,368,51,35,SalvageLayout.Gold);
+        SalvageLayout.Label(pane.transform,"Gain","G    格挡  "+CombatSim.GuardAt(floor-1)+"  →  "+CombatSim.GuardAt(floor),0,-30,366,56,35,UiSkin.Ink);
+        BattleAudio.Ensure().Play("ui_confirm",.48f);
+        yield return new WaitForSecondsRealtime(3.2f);
+        if(group)group.DOFade(0,.35f).SetUpdate(true).SetLink(pane.gameObject).OnComplete(()=>Destroy(pane.gameObject));
+    }
     private Image arrival;
 
     private void Start()
@@ -138,6 +157,11 @@ public class MapView : MonoBehaviour
     {
         if (MapManager.Instance == null || mapNodePrefab == null || mapLinePrefab == null) return;
 
+        if(GameManager.Instance?.ticket?.active==true)
+        {
+            SceneManager.LoadScene("RewardScene");
+            return;
+        }
         // 先开市再存盘：价格（订单、到货和回收）都结算完之后，
         // 玩家才是在"知道这一层价钱"的情况下决定打哪一格，存档也才是自洽的。
         OpenMarket();
@@ -145,6 +169,10 @@ public class MapView : MonoBehaviour
 
         BuildMapVisuals(false);
         ShowMarketPanel();
+        int floor=Spillway.Floor;
+        if(LongShift.Active && ((GuardUpgrade && floor==4) || (arrival && floor==18)))
+            StartCoroutine(ShowGuardUpgrade(floor));
+        GuardUpgrade=false;
         if (arrival)
         {
             arrival.transform.SetAsLastSibling();
@@ -186,21 +214,39 @@ public class MapView : MonoBehaviour
         if (canvas == null || contentParent == null) return;
         MarketPanel.Create(canvas.transform);
         NightCounter.Mount(canvas.transform);
-        PumpRoom.Mount(canvas.transform,RebuildMap);
-        MarketPanel.MountNews(canvas.transform);
-        Transform modal = canvas.transform.Find("TalentChoice");
+        canvas.transform.Find("Crossing")?.SetAsLastSibling();
+        Transform modal = canvas.transform.Find("RelicChoice");
         if (modal != null) modal.SetAsLastSibling();
         Vector2 p = contentParent.anchoredPosition;
         p.x = 0f;
         contentParent.anchoredPosition = p;
     }
 
+    private int firstLayer;
+    private int endLayer;
+
     private void BuildMapVisuals(bool preserveView)
     {
-        int totalLayers = MapManager.Instance.mapConfig.totalLayers;
+        int region = Regions.Current;
+        firstLayer = LongShift.Active ? Regions.Start(region) : 0;
+        endLayer = LongShift.Active ? Regions.End(region) : MapManager.Instance.mapConfig.totalLayers;
+        int totalLayers = endLayer - firstLayer;
         float layerSpacing = MapManager.Instance.mapConfig.layerVerticalSpacing * Pitch;
 
         PrepareFlatCanvas();
+        // sceneLoaded 早于 MapManager.Start，首局和读档都要等节点就绪再挂地图背景。
+        if (!preserveView && canvas != null && canvas.transform.Find("SceneBackdrop") is Transform backdrop)
+        {
+            var photo = backdrop.GetComponent<Image>();
+            if (LongShift.Active)
+            {
+                photo.sprite = Regions.Hall(region);
+                photo.color = new Color(.76f,.79f,.84f);
+                backdrop.gameObject.AddComponent<FullBleedImage>();
+                LivingLayer.Add(backdrop,Regions.Path(firstLayer+1));
+            }
+            else LayeredScenery.Attach(photo,false);
+        }
 
         float contentHeight = (totalLayers - 1) * layerSpacing + NodeSize + EdgePadding * 2f;
         contentParent.sizeDelta = new Vector2(ContentWidth, contentHeight);
@@ -217,12 +263,12 @@ public class MapView : MonoBehaviour
         }
 
         // 整叠节点在竖直方向居中：入口在上，向下直抵值守室
-        layoutOrigin = new Vector2(0f, (totalLayers - 1) * layerSpacing * 0.5f);
+        layoutOrigin = new Vector2(0f, (totalLayers - 1 + 2 * firstLayer) * layerSpacing * 0.5f);
 
         CreateScrim();
-        Facility.DrawFloors(contentParent, layoutOrigin.y, layerSpacing, totalLayers);
-        DrawAllLines(totalLayers);
-        DrawAllNodes(totalLayers);
+        DrawAllLines(endLayer);
+        DrawAllNodes(endLayer);
+        if(firstLayer == 0) PumpRoom.Starter(canvas.transform,RebuildMap);
         if(Spillway.FacilityMap && Spillway.Floor==8 && Spillway.Run.Door)
         {
             var row=MapManager.Instance.GetNodesByLayer(7);
@@ -239,7 +285,6 @@ public class MapView : MonoBehaviour
             }
             var key=UiSkin.CreateButton(contentParent,"PumpDoor","零号泵房",Vector2.one*.5f,Vector2.one*.5f,spot,new Vector2(173,62),23);
             BrassPlate.Fit(key,new Color32(11,70,69,255),UiSkin.Mint);
-            IconTip.Attach(key.gameObject,"隐藏支线","不消耗层数。先修泵，再决定水流向哪里。");
             key.onClick.AddListener(()=>PumpRoom.Enter(canvas.transform,RebuildMap));
         }
 
@@ -249,7 +294,14 @@ public class MapView : MonoBehaviour
             FocusOnCurrentProgress();
         }
         BuildNavigation();
-        TalentChoice.TryShow();
+        if (LongShift.Active && !preserveView)
+        {
+            Regions.Mark(canvas.transform, region);
+            if (MapManager.Instance.VisitedDepth == firstLayer && firstLayer > 0 &&
+                (arrival || GameManager.Instance.relicOffers.Count > 0))
+                StartCoroutine(Regions.Arrive(canvas.transform, region));
+        }
+        RelicDraft.Mount(canvas.transform);
     }
 
     /// <summary>
@@ -261,12 +313,12 @@ public class MapView : MonoBehaviour
     {
         if (drag == null || MapManager.Instance == null) return;
 
-        int totalLayers = MapManager.Instance.mapConfig.totalLayers;
+        int totalLayers = endLayer;
         int focusLayer = -1;
         float focusY = 0f;
 
         // 优先看"可走的节点"——打完一场回来，玩家要选的就是下一层
-        for (int layer = 0; layer < totalLayers; layer++)
+        for (int layer = firstLayer; layer < totalLayers; layer++)
         {
             List<MapNode> nodes = MapManager.Instance.GetNodesByLayer(layer);
             float sum = 0f;
@@ -287,7 +339,7 @@ public class MapView : MonoBehaviour
         // 没有可走节点（理论上只在极端老档）就退到"走过的最高一层"
         if (focusLayer < 0)
         {
-            for (int layer = 0; layer < totalLayers; layer++)
+            for (int layer = firstLayer; layer < totalLayers; layer++)
             {
                 List<MapNode> nodes = MapManager.Instance.GetNodesByLayer(layer);
                 foreach (MapNode node in nodes)
@@ -311,28 +363,14 @@ public class MapView : MonoBehaviour
         canvas.transform.Find("Shade").SetSiblingIndex(1);
     }
 
-    TextMeshProUGUI resources;
-    int shownGold,shownHp,shownMax;
-
-    void LateUpdate()=>UpdateResources(false);
-
-    void UpdateResources(bool force)
-    {
-        var gm=GameManager.Instance;
-        if(!resources || !gm)return;
-        if(!force && shownGold==gm.currentGold && shownHp==gm.currentPlayerHp && shownMax==gm.playerMaxHp)return;
-        shownGold=gm.currentGold;
-        shownHp=gm.currentPlayerHp;
-        shownMax=gm.playerMaxHp;
-        resources.text="生命 "+shownHp+"/"+shownMax+"  ·  补给点 "+shownGold;
-        resources.color=shownHp*3<=shownMax?new Color32(255,165,136,255):UiSkin.Mint;
-    }
+    Pocket resources;
+    void LateUpdate()=>resources?.Sync(GameManager.Instance);
 
     private void BuildNavigation()
     {
         if(!canvas)return;
         resources=Facility.Brief(canvas.transform);
-        UpdateResources(true);
+        resources.Sync(GameManager.Instance);
         if(canvas.transform.Find("LocateFloor"))return;
         Vector2 a=new Vector2(1,0);
         var go=UiSkin.CreateButton(canvas.transform,"LocateFloor","回到当前层",a,a,new Vector2(-56,60),new Vector2(200,58),23);
@@ -352,7 +390,7 @@ public class MapView : MonoBehaviour
 
     private void DrawAllLines(int totalLayers)
     {
-        for (int layer = 0; layer < totalLayers - 1; layer++)
+        for (int layer = firstLayer; layer < totalLayers - 1; layer++)
         {
             var row = MapManager.Instance.GetNodesByLayer(layer);
             var next = MapManager.Instance.GetNodesByLayer(layer+1);
@@ -434,7 +472,7 @@ public class MapView : MonoBehaviour
 
     private void DrawAllNodes(int totalLayers)
     {
-        for (int layer = 0; layer < totalLayers; layer++)
+        for (int layer = firstLayer; layer < totalLayers; layer++)
         {
             foreach (MapNode node in MapManager.Instance.GetNodesByLayer(layer))
             {
@@ -448,6 +486,7 @@ public class MapView : MonoBehaviour
                 nodeRect.anchoredPosition = Point(node);
                 nodeRect.localScale = Vector3.one;
 
+                nodeObj.name = "Route_" + node.nodeId;
                 SetupNodeVisuals(nodeObj, node);
 
                 Button btn = nodeObj.GetComponent<Button>();
@@ -476,11 +515,8 @@ public class MapView : MonoBehaviour
             string caption = Facility.Caption(nodeData);
             if(nodeData.nodeType==MapNodeType.Event && !nodeData.isVisited && Spillway.Career(nodeData.layerIndex+1))
             {
-                caption=GameManager.Instance.ClassName+" · 钥匙";
-                IconTip.Attach(nodeObj,Spillway.CareerTitle,"职业事件    /    零号泵房的钥匙");
+                caption=GameManager.Instance.ClassName+" · 事件";
             }
-            if(nodeData.nodeType==MapNodeType.Lab && !Spillway.Run.HasKey && !nodeData.isVisited)
-                caption="实验室 · 备用钥匙";
             // ---- 战斗格上写「这一格站的是谁」----
             // 以前格子只标普通/精英/Boss，进去才知道打什么，于是"这层该打谁"没法规划，
             // 市场系统里"打什么怪压什么价"也就成了抽盲盒。这里把名字提前亮出来。
@@ -498,15 +534,8 @@ public class MapView : MonoBehaviour
                     ? EnemyLibrary.IdForStage(nodeData.layerIndex) : nodeData.speciesId;
                 string who = EnemyLibrary.NameOf(species, nodeData.layerIndex, tier, mapSeed);
 
-                if (!nodeData.isVisited)
-                    {
-                    string note=CombatSim.Trait(species);
-                    var market=MarketSystem.ForEnemy(species);
-                    if(nodeData.isAccessible && market!=null)
-                        note+="\n"+market.name+"    /    卸力或累计挡 8 增产，单次伤害满 16 减产。先达成者生效。";
-                    IconTip.Attach(nodeObj,who,note);
-                }
-                caption = nodeData.nodeType == MapNodeType.Boss ? "十层夜班" :
+                caption = LongShift.Gate(nodeData.layerIndex+1) ? LongShift.GateName(nodeData.layerIndex+1) :
+                    nodeData.nodeType == MapNodeType.Boss ? (LongShift.Active ? "首领 · 终钟天使" : "末班 · 值守员") :
                     nodeData.nodeType == MapNodeType.Elite ? "精英 · " + who : who;
             }
             Facility.Tag(nodeObj.transform, nodeData, caption, accent);
@@ -522,7 +551,7 @@ public class MapView : MonoBehaviour
     private void OnNodeClicked(MapNode nodeData)
     {
         if (atDoor || !nodeData.isAccessible || nodeData.isVisited) return;
-        if (nodeData.nodeType == MapNodeType.Elite && canvas != null)
+        if ((nodeData.nodeType == MapNodeType.Elite || LongShift.Gate(nodeData.layerIndex+1)) && canvas != null)
         {
             atDoor = true;
             Facility.Warn(canvas.transform, nodeData, () => atDoor = false, () => EnterNode(nodeData));
@@ -541,12 +570,12 @@ public class MapView : MonoBehaviour
     {
         var shade = UiSkin.CreatePanel(canvas.transform, "NightDoor", new Color(.004f,.035f,.04f,.95f));
         shade.raycastTarget = true;
-        shade.sprite = UiSkin.LoadSprite("Art/map_bg");
+        shade.sprite = LongShift.Active ? Regions.Hall(2) : UiSkin.LoadSprite("Art/map_bg");
         shade.color = new Color(.41f, .52f, .54f, 1f);
         var root = shade.transform;
         Vector2 c = new Vector2(.5f,.5f);
         var amber = new Color32(255,209,144,255);
-        UiSkin.CreateText(root,"Floor","十层    /    夜班交接",c,c,new Vector2(0,164),new Vector2(900,45),23,amber);
+        UiSkin.CreateText(root,"Floor","末站    /    夜班交接",c,c,new Vector2(0,164),new Vector2(900,45),23,amber);
         var text = UiSkin.CreateText(root,"Voice",Spillway.Run.outcome==1?"雨水管里，传来一阵划水声。":Spillway.Run.outcome==2?"门后的广播正在试音。":"门后，有人把收音机拧小了。",c,c,new Vector2(0,60),new Vector2(1060,82),40,UiSkin.Ink);
         var button = UiSkin.CreateButton(root,"Knock","敲门    0 / 2",c,c,new Vector2(0,-82),new Vector2(310,74),27);
         var label = button.GetComponentInChildren<TextMeshProUGUI>();
@@ -579,23 +608,23 @@ public class MapView : MonoBehaviour
         // Reveal the room while the answering knocks are still audible.
         // This runs on the map, so no combat ticks pass behind the curtain.
         var room=UiSkin.CreatePanel(root,"LastWatch",Color.white);
-        room.sprite=UiSkin.LoadSprite("Art/shift_watch");
+        room.sprite=LongShift.Active ? Regions.Hall(2) : UiSkin.LoadSprite("Art/shift_watch");
         room.gameObject.AddComponent<FullBleedImage>();
         UiSkin.CreatePanel(root,"Dusk",new Color(.014f,.037f,.052f,.40f));
         var page=SalvageLayout.Surface(root,"NightWatch");
         var dial=WatchFace.Add(page,new Vector2(347,0),829);
         dial.Portrait(true,false);
         var portrait=SalvageLayout.Plate(page,"Keeper",347,0,782,782,Color.white);
-        portrait.sprite=EnemyArt.Load(EnemyLibrary.Lord);
+        portrait.sprite=EnemyArt.Load(node.speciesId);
         portrait.preserveAspect=true;
-        LivingLayer.Add(portrait.transform,EnemyLibrary.Lord,true);
+        LivingLayer.Add(portrait.transform,node.speciesId,true);
         var note=SalvageLayout.Box(page,"Oath",-434,9,721,512);
         Afterglow.Behind(note,1190,785);
-        SalvageLayout.Label(note,"Place","B10     /     夜班值守室",0,176,656,50,27,amber);
-        SalvageLayout.Label(note,"Name","最后的值守员",0,76,711,116,76,UiSkin.Ink).characterSpacing=7;
+        SalvageLayout.Label(note,"Place",LongShift.Active?"停摆钟楼   /   交班机":"夜班值守室",0,176,656,50,27,amber);
+        SalvageLayout.Label(note,"Name",LongShift.Active?"终钟天使":"最后的值守员",0,76,711,116,76,UiSkin.Ink).characterSpacing=7;
         SalvageLayout.Rail(note,0,2,505,amber);
         SalvageLayout.Label(note,"Story",Spillway.Run.outcome==1?"「天台的门，我替你留着。」":Spillway.Run.outcome==2?"「最后那个名字，留给我来念。」":"「交接簿上，还差你的笔迹。」",0,-60,701,73,30,amber);
-        SalvageLayout.Label(note,"Tip","每逢偶数招，它会复现你最近打完的攻击牌。\n完全格挡或卸力，能让它露出破绽。",0,-164,690,110,24,UiSkin.Ink);
+        SalvageLayout.Label(note,"Tip",LongShift.Active?"终钟响起前，打完两张攻击牌破甲。":"每逢偶数招，它会复现你最近打完的攻击牌。\n完全格挡或卸力，能让它露出破绽。",0,-164,690,110,24,UiSkin.Ink);
         var shadeIn=page.gameObject.AddComponent<CanvasGroup>();
         bool skip=false;
         SalvageLayout.Key(page,"EnterWatch","开始交班",-434,-333,291,67,24).onClick.AddListener(()=>skip=true);

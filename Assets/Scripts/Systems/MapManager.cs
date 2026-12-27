@@ -65,6 +65,7 @@ public class MapManager : MonoBehaviour
         if (Instance == null)
         {
             Instance = this;
+            if(mapConfig)mapConfig=Instantiate(mapConfig);
             DontDestroyOnLoad(gameObject);
         }
         else
@@ -112,7 +113,7 @@ public class MapManager : MonoBehaviour
         }
 
         // 十层设施使用分区路线。其他自定义层数沿用配置里的概率生成器。
-        if (mapConfig.totalLayers == 10 && mapConfig.bossLayerIndex == 9)
+        if ((mapConfig.totalLayers == 10 && mapConfig.bossLayerIndex == 9) || mapConfig.totalLayers==26)
         {
             GenerateFacility();
             return;
@@ -163,22 +164,52 @@ public class MapManager : MonoBehaviour
     // 每个分区由入口分流，最后交回休息站。取捷径仍需承担一次遭遇。
     private void GenerateFacility()
     {
-        AddFloor(0, MapNodeType.Normal);
-        Fork(1, MapNodeType.Normal, MapNodeType.Event);
-        AddFloor(2, MapNodeType.Campfire);
-        AddWing(3, MapNodeType.Event, MapNodeType.Shop);
-        Fork(5, MapNodeType.Campfire, MapNodeType.Lab);
-        AddWing(6, MapNodeType.ClockRoom, MapNodeType.Event);
-        AddFloor(8, MapNodeType.Campfire);
-        AddFloor(9, MapNodeType.Boss);
-        for (int l = 0; l < 9; l++)
+        mapConfig.totalLayers=26;
+        mapConfig.bossLayerIndex=25;
+        const MapNodeType fight=MapNodeType.Normal, elite=MapNodeType.Elite, rest=MapNodeType.Campfire;
+        const MapNodeType story=MapNodeType.Event, shop=MapNodeType.Shop, boss=MapNodeType.Boss;
+
+        // 泵站保留支线、泵房和职业事件。
+        AddFloor(0,fight);
+        Fork(1,fight,story);
+        AddFloor(2,rest);
+        AddWing(3,story,shop);
+        Fork(5,rest,MapNodeType.Lab);
+        Fork(6,MapNodeType.ClockRoom,fight);
+        AddFloor(7,boss);
+
+        // 两组交错花径，均能从中央挑战精英。
+        AddFloor(8,rest);
+        // Keep a combat route to every elite. Vary
+        // the extra stop without changing node IDs or existing save edges.
+        bool earlyGarden=(mapSeed & 4)==0, earlyTower=(mapSeed & 8)==0;
+        AddFloor(9,fight,earlyGarden?story:fight);
+        AddFloor(10,fight,elite,story);
+        Fork(11,shop,story);
+        AddFloor(12,earlyGarden?fight:story,fight);
+        AddFloor(13,rest,elite,MapNodeType.Lab);
+        Fork(14,fight,elite);
+        Fork(15,story,fight);
+        AddFloor(16,boss);
+
+        // 钟楼双轨，每次选边后锁定两站，在补给处重新汇合。
+        AddFloor(17,rest);
+        AddFloor(18,fight,earlyTower?story:fight);
+        AddFloor(19,elite,fight);
+        Fork(20,shop,story);
+        AddFloor(21,earlyTower?fight:story,fight);
+        AddFloor(22,earlyTower?story:fight,elite);
+        AddFloor(23,earlyTower?fight:story,elite);
+        AddFloor(24,rest);
+        AddFloor(25,boss);
+        for (int l = 0; l < mapConfig.totalLayers-1; l++)
         {
             var row = nodesByLayer[l];
             var next = nodesByLayer[l + 1];
             for (int i = 0; i < row.Count; i++)
             {
                 // 两条走廊共用中央收容室，外侧通往各自独有的房间。
-                row[i].connectedNodeIds = next.Count == 3
+                row[i].connectedNodeIds = (l == 18 || l == 21) ? new[] { next[i].nodeId } : next.Count == 3
                     ? new[] { next[i].nodeId, next[i + 1].nodeId }
                     : next.Select(n => n.nodeId).ToArray();
             }
@@ -346,10 +377,33 @@ public class MapManager : MonoBehaviour
     }
 
     /// <summary>这一格站的是谁。非战斗格返回 null（篝火/商店/事件上不站怪）。</summary>
+    private static readonly string[] garden = { "pitcher", "orchid", "moth" };
+    private static readonly string[] tower = { "owl", "knight", "giant" };
+
     private string AssignSpecies(int layerIndex, MapNodeType type, int nodeIndex)
     {
         if (type != MapNodeType.Normal && type != MapNodeType.Elite && type != MapNodeType.Boss) return null;
         int tier = type == MapNodeType.Boss ? 3 : (type == MapNodeType.Elite ? 2 : 1);
+        if (mapConfig.totalLayers == 26)
+        {
+            switch (layerIndex)
+            {
+                case 0: return "slime";
+                case 1: return "angler";
+                case 3: return "coil";
+                case 4: return tier == 2 ? "tank" : "eel";
+                case 6: return "angler";
+                case 7: return "tide";
+                case 16: return "bloom";
+                case 25: return "seraph";
+            }
+            // 每区入口总能看见两只本区的新敌人。后续轮换，读档不重掷。
+            var pool = layerIndex < 16 ? garden : tower;
+            int first = layerIndex < 16 ? 9 : 18;
+            int offset = (layerIndex - first) % 3;
+            int direction = (mapSeed & (first == 9 ? 1 : 2)) == 0 ? 1 : -1;
+            return pool[(offset + (direction == 1 ? nodeIndex : 4 - nodeIndex)) % 3];
+        }
         return CardCombat.EnemyLibrary.SpeciesForNode(layerIndex, tier, nodeIndex, mapSeed);
     }
 
@@ -485,6 +539,11 @@ public class MapManager : MonoBehaviour
         nodesByLayer.Clear();
         nextNodeId = 0;
         if (list == null) return;
+        int layers=list.Where(n=>n!=null).Select(n=>n.layer+1).DefaultIfEmpty(0).Max();
+        if(layers==10 || layers==26){
+            mapConfig.totalLayers=layers;
+            mapConfig.bossLayerIndex=layers-1;
+        }
 
         for (int i = 0; i < list.Count; i++)
         {
@@ -522,7 +581,11 @@ public class MapManager : MonoBehaviour
             for (int i = 0; i < layerNodes.Count; i++)
             {
                 MapNode n = layerNodes[i];
-                if (!string.IsNullOrEmpty(n.speciesId)) continue;
+                if (layers == 26 && !n.isVisited)
+                {
+                    if (n.layerIndex == 7 || n.layerIndex == 16) n.nodeType = MapNodeType.Boss;
+                }
+                else if (!string.IsNullOrEmpty(n.speciesId)) continue;
                 n.speciesId = AssignSpecies(n.layerIndex, n.nodeType, i);
             }
         }

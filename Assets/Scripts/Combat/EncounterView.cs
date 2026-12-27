@@ -8,7 +8,7 @@ public partial class CombatView
     private readonly Image[] fieldTags = new Image[SlotCount];
     private readonly TextMeshProUGUI[] fieldNames = new TextMeshProUGUI[SlotCount];
     private Image rulePanel, firstBody, secondBody;
-    private TextMeshProUGUI traitLine, regionLine;
+    private TextMeshProUGUI traitLine;
     private int fieldTick = -1;
     private CombatSim fieldBattle;
     private LivingLayer creature;
@@ -22,7 +22,8 @@ public partial class CombatView
     private static readonly Color FieldInk = new Color32(9,24,29,245);
 
     private WatchFace watch;
-    private TextMeshProUGUI signal, response;
+    private TextMeshProUGUI response;
+    private ShiftIcon armorMark;
     private CanvasGroup reaction;
     private float until;
     private string species;
@@ -34,19 +35,6 @@ public partial class CombatView
         {
             watch=WatchFace.Add(root,new Vector2(ActorEnemyX,ActorEnemyY+10),534);
             watch.transform.SetSiblingIndex(enemyActor.transform.GetSiblingIndex());
-            if(sim.Config.Elite || sim.FinalWatch)
-            {
-                rulePanel.rectTransform.anchoredPosition=new Vector2(0,380);
-                rulePanel.rectTransform.sizeDelta=new Vector2(568,109);
-                traitLine.rectTransform.anchoredPosition=new Vector2(0,31);
-                regionLine.rectTransform.anchoredPosition=Vector2.zero;
-            }
-            signal=MakeText("CounterRule",rulePanel.transform,"",20,FieldGold,TextAlignmentOptions.Center,
-                new Vector2(0,-31),new Vector2(547,31));
-            signal.enableAutoSizing=true;
-            signal.fontSizeMin=16;
-            signal.fontSizeMax=20;
-            signal.enableWordWrapping=false;
             var p=SalvageLayout.Box(root,"WatchMessage",0,205,381,112);
             reaction=p.gameObject.AddComponent<CanvasGroup>();
             reaction.blocksRaycasts=false;
@@ -58,11 +46,10 @@ public partial class CombatView
             response.fontSizeMax=30;
             reaction.alpha=0;
         }
-        rulePanel.gameObject.SetActive(!sim.IsOver);
         species=sim.Enemy.Id;
         watch.gameObject.SetActive(!sim.Divided && !sim.IsOver);
         if(watch.isActiveAndEnabled)watch.Read(sim,move);
-        signal.gameObject.SetActive(!sim.IsOver && (sim.FinalWatch || sim.Config.Elite));
+        rulePanel.gameObject.SetActive(false);
         if(sim.IsOver){reaction.alpha=0;return;}
         if(!sim.Phase2)phaseSeen=false;
         if(!phaseSeen && sim.Phase2)
@@ -71,61 +58,35 @@ public partial class CombatView
             if(sim.FinalWatch)
             {
                 BattleAudio.Instance?.Signal(WatchCue.Toll,.85f);
-                Announce("第二班  ·  终钟\n"+(Spillway.Run?.outcome==1?"「别让雨停。」":Spillway.Run?.outcome==2?"「这一次，念名字。」":"「该你来值夜了。」"),new Color32(255,195,112,255),2.1f);
+                Announce("终钟\n"+(Spillway.Run?.outcome==1?"「别让雨停。」":Spillway.Run?.outcome==2?"「这一次，念名字。」":"「该你来值夜了。」"),new Color32(255,195,112,255),2.1f);
             }
             else if(sim.Divided)Announce("分裂  ·  前后排",Mint,1.3f);
             else Announce("狂暴  ·  后续招式加速",FieldGold,1.25f);
         }
         reaction.alpha=Mathf.Clamp01((until-Time.time)*4f);
         if(move==null)return;
-        if(sim.FinalWatch)
+        bool armor=move.Armor;
+        bool special=move.Threat==Threat.Bell || move.Threat==Threat.Gate;
+        string cue=null;
+        if(armor)
         {
-            string imprint=sim.Imprint==0?"等待第一张攻击牌":sim.ImprintName+"   /   "+sim.Imprint+" 伤害";
-            bool echo=move.Threat==Threat.Echo;
-            traitLine.text=echo?move.Name+"    ·    "+move.Damage+" 伤害":
-                (sim.Phase2?"第二班":"第一班")+"    /    记录    "+imprint;
-            regionLine.text=echo?"完全格挡或卸力，制造 5 格破绽":
-                "每逢偶数招，复现最近打完的攻击牌";
-            signal.text=sim.Phase2?"终钟蓄力时可用两张攻击牌破钟":"值守员生命降至 60% 时，敌招推迟 2 格";
-            signal.color=FieldGold;
-            if(move.Threat==Threat.Bell)
-            {
-                bool broken=move.Strikes==2;
-                traitLine.text=broken?"终钟已破    /    伤害 -8    ·    解除霸体":
-                    "终钟    /    霸体    ·    已完成攻击 "+move.Strikes+" / 2";
-                regionLine.text=broken?"现在可用卸力打断，也可以格挡":
-                    "命中前打完两张攻击牌，伤害 -8 并解除霸体";
-                signal.text="记录    /    "+imprint;
-                traitLine.color=broken?Mint:new Color32(255,178,109,255);
-            }
-            else if(echo)
-            {
-                signal.text="当前记录    /    "+imprint;
-            }
-            if(sim.OpeningUntil>sim.Tick)
-            {
-                signal.text="破绽   /   "+(sim.OpeningUntil-sim.Tick)+" 格内收招，首次攻击 +6";
-                signal.color=Mint;
-            }
+            int need=move.Threat==Threat.Gate && sim.Config.FacilityFloor==8 ? 1:2;
+            cue=move.Threat==Threat.Gate && sim.Enemy.Id=="bloom" && move.Strikes==0
+                ? "霸体    攻击两次，晴窗算两次" : special ? "霸体    再打完 "+(need-move.Strikes)+" 张攻击牌破甲" : "霸体    可格挡，无法打断";
         }
-        else if(sim.Config.Elite)
-        {
-            bool air=sim.Config.FacilityFloor<=6;
-            signal.color=air?FieldGold:new Color32(164,232,255,255);
-            if(move.Threat==Threat.Air)
-            {
-                regionLine.text="换气    /    格挡至少 "+((move.Damage+1)/2)+" 点"+(move.Armor?"":" 或卸力")+"，恢复 1 灵能";
-                signal.text="缺氧    ·    本招伤害已加 1";
-            }
-            else if(move.Threat==Threat.Frost)
-            {
-                bool broken=move.Strikes>0;
-                regionLine.text=broken?"解冻成功    /    额外伤害已移除":"抢在命中前打完一张攻击牌，消除加伤并抽一张";
-                signal.text=broken?"冰封已破":"冰封    ·    本招伤害已加 3";
-                if(broken)signal.color=Mint;
-            }
-            else signal.text=air?"下招缺氧    /    挡住一半或卸力可换气":"下招冰封    /    先打完一张攻击牌可解冻";
-        }
+        else if(sim.OpeningUntil>sim.Tick)cue="破绽    下次攻击 +6";
+        else if(move.Threat==Threat.Echo)cue="复现    "+sim.ImprintName;
+        else if(special)cue="已破甲    可打断";
+        else if(sim.Divided && sim.FrontHp>0)cue="前排 "+sim.FrontHp+"     后排 "+sim.RearHp;
+        if(cue==null)return;
+        rulePanel.gameObject.SetActive(true);
+        armorMark.gameObject.SetActive(armor);
+        traitLine.text=cue;
+        traitLine.color=armor?FieldGold:Mint;
+        traitLine.rectTransform.anchoredPosition=new Vector2(armor?16:0,0);
+        string info=armor?(special?"提前收招破甲，伤害减 8。破甲后可打断。":"格挡盖住命中格，卸力和截击无效。"):
+            move.Threat==Threat.Echo?"完全格挡或打断，可制造破绽。":CombatSim.Trait(sim.Enemy.Id);
+        IconTip.Attach(rulePanel.gameObject,move.Name,info);
     }
 
     void Announce(string text,Color color,float seconds)
@@ -141,19 +102,11 @@ public partial class CombatView
     {
         var c = new Vector2(.5f,.5f);
         rulePanel = UiSkin.CreatePanel(root, "Encounter", FieldInk);
-        UiSkin.SetRect(rulePanel.gameObject, c, c, new Vector2(0,396), new Vector2(568,76));
+        UiSkin.SetRect(rulePanel.gameObject, c, c, new Vector2(0,396), new Vector2(426,58));
         UiSkin.Frame(rulePanel, FieldInk, new Color(.75f,.63f,.41f,.84f), 1, 10);
         traitLine = MakeText("Trait",rulePanel.transform,"",21,FieldGold,TextAlignmentOptions.Center,
-            new Vector2(0,15),new Vector2(550,31));
-        regionLine = MakeText("Field",rulePanel.transform,"",18,Mint,TextAlignmentOptions.Center,
-            new Vector2(0,-16),new Vector2(550,30));
-        foreach (var line in new[]{traitLine,regionLine})
-        {
-            line.enableWordWrapping = false;
-            line.enableAutoSizing = true;
-            line.fontSizeMin = 15;
-            line.fontSizeMax = line == traitLine ? 21 : 18;
-        }
+            Vector2.zero,new Vector2(364,40));
+        armorMark=ShiftIcon.Add(rulePanel.transform,ShiftIcon.Shape.Lock,-174,0,31,FieldGold);
         for (int i = 0; i < SlotCount; i++)
         {
             Image tag = UiSkin.CreatePanel(band,"Cell"+i,FieldInk);
@@ -196,14 +149,6 @@ public partial class CombatView
                     (cell == FieldCell.Clear ? " +4" : cell == FieldCell.Rift ? " +1" : cell == FieldCell.Drain ? " -1" : " -2");
             }
         }
-        int f = sim.Config.FacilityFloor;
-        string rule = CombatSim.Trait(sim.Enemy.Id);
-        string zone = f == 4 || f == 5 ? "感染格收招扣 2 生命，带盾或卸力可免   /   晴窗攻击 +4" :
-            f == 7 || f == 8 ? "排入裂隙多占 1 格，敌我都生效   /   晴窗攻击 +4" :
-            "第 1 格是下一刻   /   用格挡盖住命中格";
-        if (sim.Enemy.Id == EnemyLibrary.Tank) rule += "   " + sim.Heat + "/2";
-        if (sim.Enemy.Id == EnemyLibrary.Lord)
-            zone = incoming != null ? "值守记录    /    " + incoming.Name + "    ·    " + incoming.Damage + " 伤害" : "交班";
         if (sim.Divided)
         {
             if (firstBody == null)
@@ -219,16 +164,9 @@ public partial class CombatView
             }
             firstBody.gameObject.SetActive(sim.FrontHp > 0);
             enemyActor = sim.FrontHp > 0 ? firstBody : secondBody;
-            rule = sim.FrontHp > 0 ? "分裂   /   前排 " + sim.FrontHp + " 生命    ·    后排 " + sim.RearHp + " 生命" :
-                "前排已退场   /   后排 " + sim.RearHp + " 生命";
-            zone = sim.FrontHp > 0 ? "优先攻击前排，剩余伤害转给后排" : "只剩一只，弹跳间隔延长";
         }
         creature.Read(sim);
         if (rear != null) rear.Read(sim);
-        bool opening = sim.OpeningUntil > sim.Tick;
-        traitLine.color = opening ? new Color32(141,250,195,255) : FieldGold;
-        traitLine.text = opening ? "破绽    /    " + (sim.OpeningUntil - sim.Tick) + " 格内完成的下一次攻击 +6 伤害" : rule;
-        regionLine.text = zone;
         SyncThreat(sim,incoming);
     }
 }

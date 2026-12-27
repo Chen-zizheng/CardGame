@@ -1,153 +1,218 @@
 using System.Collections.Generic;
-using CardCombat;
-using TMPro;
+using System.Linq;
 using UnityEngine;
 using UnityEngine.UI;
+using TMPro;
+using CardCombat;
+using static SalvageLayout;
 
-/// <summary>
-/// 天赋二选一的弹窗。
-///
-/// 挂在地图场景上：每打完第 3 / 6 / 9 层回到地图，如果还有天赋位没选，
-/// 就先把这张盖上来（Modal，必须选一张才能继续走）。
-///
-/// 全部运行时建：编辑器起不来（团结引擎 140063），场景文件不能改，
-/// 所以跟 PauseMenu、主菜单的"继续游戏"一样，用代码搭。
-/// </summary>
-public class TalentChoice : MonoBehaviour
+// The IDs, not the random seed or visual order, are the pending reward.
+public static class RelicDraft
 {
-    private static TalentChoice _instance;
-
-    private RectTransform _panel;
-    private RectTransform _optionRoot;
-    private TextMeshProUGUI _sub;
-
-    /// <summary>地图生成完之后调一次。没有待选天赋就什么都不做。</summary>
-    public static void TryShow()
+    static GameObject cabinet;
+    static readonly Dictionary<string,Sprite> icons=new Dictionary<string,Sprite>();
+    public static Sprite Art(string id)
     {
-        GameManager gm = GameManager.Instance;
-        if (gm == null || _instance != null) return;
-        if (gm.PendingTalents() <= 0) return;
-
-        Canvas canvas = FindCanvas();
-        if (canvas == null) return;
-
-        GameObject go = new GameObject("TalentChoice", typeof(RectTransform));
-        go.transform.SetParent(canvas.transform, false);
-        RectTransform rt = go.GetComponent<RectTransform>();
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.offsetMin = Vector2.zero;
-        rt.offsetMax = Vector2.zero;
-        rt.localScale = Vector3.one;
-
-        _instance = go.AddComponent<TalentChoice>();
-        _instance.Build(rt);
+        if(icons.TryGetValue(id,out var cached) && cached)return cached;
+        var atlas=Resources.Load<Texture2D>("Art/RelicAtlas");
+        var def=RelicLibrary.Get(id);
+        if(!atlas || def==null)return null;
+        int n=System.Array.IndexOf(RelicLibrary.All,def);
+        float w=atlas.width/6f, h=atlas.height/4f;
+        var rect=new Rect(n%6*w+1,(3-n/6)*h+1,w-2,h-2);
+        return icons[id]=Sprite.Create(atlas,rect,Vector2.one*.5f,100,0,SpriteMeshType.FullRect);
     }
 
-    private static Canvas FindCanvas()
+    public static bool Available(GameManager gm)=>RelicLibrary.All.Any(r=>!gm.HasRelic(r.Id) && Fits(gm,r));
+    static bool Matches(RelicDef r,CardDef card)
     {
-        Canvas[] all = Object.FindObjectsOfType<Canvas>();
-        Canvas fallback = null;
-        for (int i = 0; i < all.Length; i++)
+        if(card==null)return false;
+        string id=CardLibrary.BaseId(card.Id);
+        switch(r.Tag)
         {
-            Canvas c = all[i];
-            if (c == null) continue;
-            if (c.isRootCanvas && c.renderMode == RenderMode.ScreenSpaceOverlay) return c;
-            if (fallback == null || c.sortingOrder > fallback.sortingOrder) fallback = c;
-        }
-        return fallback;
-    }
-
-    private void Build(RectTransform root)
-    {
-        StoryChoice.Scene(root,"clockwork");
-        var c=Vector2.one*.5f;
-        _panel=StoryChoice.Group(root,"Instincts",394,0,836,780);
-        UiSkin.CreateText(_panel,"Kicker","钟 表 室     /     本 能",c,c,new Vector2(0,356),new Vector2(720,37),20,
-            new Color32(246,199,127,255));
-        UiSkin.CreateText(_panel,"Title","选择一项本能",c,c,new Vector2(0,283),new Vector2(756,85),55,UiSkin.Ink);
-        _sub=UiSkin.CreateText(_panel,"Sub","",c,c,new Vector2(0,213),new Vector2(780,43),23,UiSkin.Mint);
-        StoryChoice.Rule(_panel,145,774);
-        _optionRoot=StoryChoice.Group(_panel,"Options",0,-104,836,480);
-        Rebuild();
-    }
-
-    private void Rebuild()
-    {
-        GameManager gm = GameManager.Instance;
-        if (gm == null) { Close(); return; }
-        if (gm.PendingTalents() <= 0) { Close(); return; }
-
-        for (int i = _optionRoot.childCount - 1; i >= 0; i--)
-            Destroy(_optionRoot.GetChild(i).gameObject);
-
-
-        int owner = OwnerOf(gm);
-        if (_sub != null)
-        {
-            _sub.text = "本次值班期间持续生效" + (gm.PendingTalents()>1?"    /    还可选 "+gm.PendingTalents()+" 次":"");
-        }
-
-        List<string> offers = TalentLibrary.RollChoices(owner, gm.talents,
-            new SeededRandom(System.Environment.TickCount), 2);
-        if (offers.Count == 0) { Close(); return; }
-
-        float step = 406f;
-        float startX = -(offers.Count - 1) * step * 0.5f;
-        for (int i = 0; i < offers.Count; i++)
-        {
-            string id = offers[i];
-            TalentDef def = TalentLibrary.Get(id);
-            if (def == null) continue;
-            BuildOption(def, startX + i * step);
+            case "引爆":return id==CardLibrary.Rupture;
+            case "残影":return id==CardLibrary.Afterimage;
+            case "清运":return id==CardLibrary.Haul;
+            case "回收":return card.GaugeDamagePercent>0;
+            case "格挡":return card.Kind==CardKind.Guard;
+            case "卸力":return card.Kind==CardKind.Stagger;
+            case "抽牌":return card.Draw>0;
+            case "长攻击":return DeckNotes.LongAttack(card) && (r.Id!=RelicLibrary.Anvil || card.Duration>=3);
+            case "多段":return card.HitsPerTick>0;
+            case "短牌":return card.Duration==1 && (r.Id!=RelicLibrary.Light || card.Kind==CardKind.Attack);
+            case "灵能":return card.Cost>0;
+            default:return true;
         }
     }
-
-    private void BuildOption(TalentDef def, float x)
+    public static bool Fits(GameManager gm,RelicDef r)
     {
-        var b=StoryChoice.Watch(_optionRoot,def,x);
-        b.onClick.AddListener(()=>{
-            if(!b.isActiveAndEnabled||PauseMenu.IsOpen)return;
-            foreach(Button old in _optionRoot.GetComponentsInChildren<Button>())old.gameObject.SetActive(false);
-            BattleAudio.Ensure().Play("ui_confirm",.84f);
-            Pick(def.Id);
-        });
+        if(gm.IsDissector && r.Route=="回收")return false;
+        if(r.Id==RelicLibrary.Scavenge && !gm.playerDeck.Exists(c=>DeckNotes.Resolve(c)?.GaugeDamagePercent>0))return false;
+        if(r.Id==RelicLibrary.Bucket && !gm.IsDissector)return true;
+        return gm.playerDeck.Exists(c=>Matches(r,DeckNotes.Resolve(c)));
+    }
+    public static bool Queue(GameManager gm)
+    {
+        if(gm.relicOffers.Count!=0)return false;
+        var style=StyleDef.Get(gm.style);
+        var pool=RelicLibrary.All.Where(r=>!gm.HasRelic(r.Id) && Fits(gm,r)).ToList();
+        var rng=new SeededRandom((MapManager.Instance?MapManager.Instance.mapSeed:1) ^
+            (Spillway.Floor*997+gm.relics.Count*109));
+        void Pick(System.Predicate<RelicDef> rule)
+        {
+            var list=pool.FindAll(rule);
+            if(list.Count==0)return;
+            var def=list[rng.Next(list.Count)];
+            gm.relicOffers.Add(def.Id);
+            pool.Remove(def);
+        }
+        // 首战给出一件与刚选的牌相配的遗物。
+        bool boss=gm.currentEnemyLevel==3;
+        if(boss && style!=null)
+        {
+            // 已精通的玩家进入钟楼前至少有一次选择核心遗物的机会。
+            if(gm.currentStageIndex==17 && style.Investment(gm.playerDeck.ConvertAll(DeckNotes.Resolve))>=3)
+                Pick(r=>r.Id==style.Relic);
+            if(gm.relicOffers.Count==0)Pick(r=>r.Route==style.Name);
+        }
+        else if(gm.currentStageIndex==1 && style!=null)
+        {
+            Pick(r=>r.Route==style.Name && r.Id!=style.Relic);
+            if(gm.relicOffers.Count==0)Pick(r=>r.Id==style.Relic);
+        }
+        else Pick(r=>r.Route!="通用");
+        if(gm.relicOffers.Count<2)Pick(r=>r.Route=="通用" || r.Route=="快攻");
+        Pick(r=>r.Route!="通用" && !gm.relicOffers.Any(id=>RelicLibrary.Get(id).Route==r.Route));
+        while(gm.relicOffers.Count<3 && pool.Count>0)Pick(r=>true);
+        for(int i=gm.relicOffers.Count-1;i>0;i--)
+        {
+            int j=rng.Next(i+1);
+            string swap=gm.relicOffers[j];
+            gm.relicOffers[j]=gm.relicOffers[i];
+            gm.relicOffers[i]=swap;
+        }
+        return gm.relicOffers.Count!=0;
     }
 
-    /// <summary>这一局是谁（0 清道夫 / 1 解剖师），本能按角色分池。</summary>
-    private static int OwnerOf(GameManager gm)
+    static RectTransform Page(Transform canvas,string name,out GameObject cover)
     {
-        if (gm == null || gm.currentCharacter == null) return TalentLibrary.Sweeper;
-        return gm.currentCharacter.passiveSkill == PassiveSkillType.Dissector_Tempo
-            ? TalentLibrary.Dissector : TalentLibrary.Sweeper;
+        var shade=UiSkin.CreatePanel(canvas,name,new Color32(4,17,22,233));
+        shade.raycastTarget=true;
+        cover=shade.gameObject;
+        var backdrop=UiSkin.CreatePanel(shade.transform,"Backdrop",new Color32(175,183,187,154));
+        backdrop.sprite=UiSkin.LoadSprite("Art/shift_kiosk");
+        backdrop.gameObject.AddComponent<FullBleedImage>();
+        UiSkin.CreatePanel(shade.transform,"Shade",new Color32(0,13,16,136));
+        return Surface(shade.transform,"Relics");
+    }
+    public static void Mount(Transform canvas)
+    {
+        var gm=GameManager.Instance;
+        if(!canvas || !gm)return;
+        if(!canvas.Find("OpenRelics"))
+        {
+            var key=UiSkin.CreateButton(canvas,"OpenRelics","遗物匣",Vector2.one,Vector2.one,
+                new Vector2(-46,-110),new Vector2(158,52),22);
+            BrassPlate.Fit(key,new Color32(26,52,54,255),Gold);
+            key.onClick.AddListener(()=>Cabinet(canvas));
+        }
+        if(gm.relicOffers.Count==0 || canvas.Find("RelicChoice"))return;
+        var p=Page(canvas,"RelicChoice",out var cover);
+        Heading(p,"选择遗物","",357);
+        var msg=Label(p,"Status","",0,-332,1000,45,24,Gold);
+        bool busy=false;
+        void Commit(string id)
+        {
+            if(busy || PauseMenu.IsOpen || DeckLedger.IsOpen || MarketPanel.IsOpen || cabinet || !cover)return;
+            if(id!=null && (!gm.relicOffers.Contains(id) || !gm.AddRelic(id)))return;
+            busy=true;
+            var pending=gm.relicOffers;
+            gm.relicOffers=new List<string>();
+            if(id==null)gm.currentGold+=RewardController.ExtraGold;
+            if(!SaveSystem.Save())
+            {
+                if(id==null)gm.currentGold-=RewardController.ExtraGold;
+                else gm.relics.Remove(id);
+                gm.relicOffers=pending;
+                busy=false;
+                msg.text="存档未写入，请重新选择";
+                return;
+            }
+            cover.SetActive(false);
+            Object.Destroy(cover);
+            BattleAudio.Ensure().Play("print",.67f);
+        }
+        for(int i=0;i<gm.relicOffers.Count;i++)
+        {
+            string id=gm.relicOffers[i];
+            var r=RelicLibrary.Get(id);
+            float x=(i-(gm.relicOffers.Count-1)*.5f)*472;
+            var b=Key(p,"Take_"+id,"",x,-12,424,486,22);
+            Color accent=Green;
+            BrassPlate.Fit(b,new Color32(9,32,36,249),accent);
+            var t=b.transform;
+            var icon=Plate(t,"Art",0,107,184,184,Color.white);
+            icon.sprite=Art(id);
+            icon.raycastTarget=false;
+            Label(t,"Name",r.Name,0,-30,378,62,39,UiSkin.Ink);
+            Rail(t,0,-78,287,Brass);
+            CardTerms.Set(Label(t,"Effect","",0,-146,355,112,25,UiSkin.Ink),r.Desc);
+            b.onClick.AddListener(()=>Commit(id));
+        }
+        Key(p,"CheckDeck","查看牌库",-192,-412,300,65,24).onClick.AddListener(()=>DeckLedger.Open(canvas,"返回遗物"));
+        Key(p,"PassRelic","放弃   +"+RewardController.ExtraGold+" 补给",192,-412,300,65,24).onClick.AddListener(()=>Commit(null));
     }
 
-    private void Pick(string id)
+    public static bool CloseCase()
     {
-        GameManager gm = GameManager.Instance;
-        if (gm == null) { Close(); return; }
-
-        if (!gm.AddTalent(id)) { Close(); return; }
-
-        SaveSystem.Save();
-        Debug.Log("[天赋] 拿到「" + id + "」，本局共 " + gm.talents.Count + " 条");
-
-        if (gm.PendingTalents() > 0) Rebuild();
-        else Close();
+        if(!cabinet)return false;
+        cabinet.SetActive(false);Object.Destroy(cabinet);cabinet=null;
+        return true;
     }
-
-    private void Close()
+    public static void Cabinet(Transform canvas)
     {
-        _instance = null;
-        Destroy(gameObject);
-    }
-
-    void LateUpdate()
-    {
-        if(!_panel)return;
-        var size=((RectTransform)transform).rect.size;
-        float scale=Mathf.Min(1,size.x/1770f,size.y/872f);
-        _panel.anchoredPosition=new Vector2(394*scale,0);
-        _panel.localScale=Vector3.one*scale;
+        if(cabinet || PauseMenu.IsOpen)return;
+        var gm=GameManager.Instance;
+        var p=Page(canvas,"RelicCabinet",out cabinet);
+        Heading(p,"遗物匣","本局持有   "+gm.relics.Count,393);
+        string selected=null;
+        var detail=Box(p,"Readout",420,5,658,625);
+        InstrumentFace.Add(detail,InstrumentFace.Style.Readout,Gold);
+        var art=Plate(detail,"Focus",0,147,198,198,Color.white);
+        var name=Label(detail,"Title","",0,-6,580,60,39,Gold);
+        var effect=Label(detail,"Effect","",0,-104,536,116,26,UiSkin.Ink);
+        var keys=new List<Button>();
+        void Focus(string id)
+        {
+            if(selected==id)return;
+            selected=id;
+            var r=RelicLibrary.Get(id);
+            art.sprite=Art(id);
+            name.text=r.Name;
+            CardTerms.Set(effect,r.Desc);
+            foreach(var key in keys)key.transform.localScale=Vector3.one*(key.name=="Inspect_"+id?1.06f:1f);
+        }
+        if(gm.relics.Count==0)
+        {
+            detail.gameObject.SetActive(false);
+            Label(p,"Empty","首战后可挑选第一件遗物",0,0,760,70,30,UiSkin.Ink);
+        }
+        for(int i=0;i<gm.relics.Count;i++)
+        {
+            string id=gm.relics[i];
+            var b=Key(p,"Inspect_"+id,"",-696+136*(i%6),229-149*(i/6),126,137,19);
+            keys.Add(b);
+            BrassPlate.Fit(b,new Color32(9,32,36,250),Green);
+            var icon=Plate(b.transform,"Art",0,17,79,79,Color.white);
+            icon.sprite=Art(id);
+            Label(b.transform,"Name",RelicLibrary.Get(id).Name,0,-40,119,36,18,UiSkin.Ink);
+            b.onClick.AddListener(()=>Focus(id));
+            var events=b.gameObject.AddComponent<UnityEngine.EventSystems.EventTrigger>();
+            var enter=new UnityEngine.EventSystems.EventTrigger.Entry{eventID=UnityEngine.EventSystems.EventTriggerType.PointerEnter};
+            enter.callback.AddListener(_=>Focus(id));
+            events.triggers.Add(enter);
+        }
+        if(keys.Count>0)Focus(gm.relics[0]);
+        Key(p,"CloseCase","返回",0,-410,292,66,23).onClick.AddListener(()=>CloseCase());
     }
 }

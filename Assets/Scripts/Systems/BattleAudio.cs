@@ -31,9 +31,9 @@ public class BattleAudio : MonoBehaviour
     private float lastHover=-1;
     public void KeySound(bool press)
     {
-        if(!press && Time.unscaledTime-lastHover<.23f)return;
+        if(!press && Time.unscaledTime-lastHover<.65f)return;
         if(!press)lastHover=Time.unscaledTime;
-        Play(press?"ui_click":"ui_hover",press?.58f:.21f);
+        Play(press?"ui_click":"ui_hover",press?.43f:.10f);
     }
 
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
@@ -48,16 +48,31 @@ public class BattleAudio : MonoBehaviour
         switch(scene.name){
             case "CharacterSelectScene":
             case "MainMenu":PlayBgm("atrium");break;
-            case "MapScene":PlayBgm("passage");break;
-            case "CampfireScene":
-            case "ShopScene":PlayBgm("interlude");break;
-            case "RewardScene":PlayBgm("passage",1.65f);break;
+            case "MapScene":PlayBgm(MapScore(),2.1f);break;
+            case "CampfireScene":PlayBgm("interlude",2f);break;
+            case "ShopScene":PlayBgm("atrium",1.7f);break;
+            case "RewardScene":StopBgm(1.45f);break;
             case "FailScene":
                 if(GameManager.Instance!=null&&GameManager.Instance.runWon)PlayBgm("rooftop",2f);
                 else StopBgm(1.7f);
                 break;
         }
     }
+    string MapScore()
+    {
+        int f=MapManager.Instance ? MapManager.Instance.VisitedDepth+1 : 1;
+        return f>=18?"atrium":f>=9?"interlude":"passage";
+    }
+
+    public void BattleScore(int floor,bool boss,bool elite)
+    {
+        // Let quiet rooms carry over into some fights. Give chapter bosses their own entrance.
+        if(boss)PlayBgm("last_watch",1.35f);
+        else if(elite || floor%3==1)PlayBgm("bgm_battle",1.8f);
+        else if(floor%3==0)StopBgm(2f);
+        else PlayBgm(MapScore(),2f);
+    }
+
     private int nextSource;
     private string currentBgm = "";
 
@@ -112,27 +127,71 @@ public class BattleAudio : MonoBehaviour
 
     // ---------------- 播放 ----------------
 
-    public void Play(string clipName, float volumeScale = 1f)
+    public void Play(string clipName, float volumeScale = 1f) => Voice(clipName,volumeScale,1f,0f);
+    void Voice(string clipName,float volumeScale,float pitch,float pan)
     {
         if(sfxVolume<=.001f)return;
         AudioClip clip = LoadClip("Audio/SFX/" + clipName);
         if (clip == null) return;
 
-        if (lastPlayTime.TryGetValue(clipName, out float last) && Time.unscaledTime - last < sameClipCooldown) return;
+        float cooldown=clipName=="card_draw"?.65f:clipName=="dial_Opening"?.85f:clipName=="card_play"?.20f:sameClipCooldown;
+        if(lastPlayTime.TryGetValue(clipName,out float last) && Time.unscaledTime-last<cooldown)return;
         lastPlayTime[clipName] = Time.unscaledTime;
 
         AudioSource src = sfxSources[nextSource];
         nextSource = (nextSource + 1) % sfxSources.Length;
 
-        src.pitch = 1f + (float)(timbre.NextDouble() * 2 - 1) * pitchJitter;
+        src.panStereo=pan;
+        src.pitch = pitch + (float)(timbre.NextDouble() * 2 - 1) * pitchJitter;
         src.volume = Mathf.Clamp01(sfxVolume * volumeScale);
         src.clip = clip;
         src.Play();
     }
 
+    // Each family has a dry impact and alternating accents from the existing foley bank.
+    int lastBlade=-1,lastMetal=-1,lastWound=-1;
+    int Variant(ref int last) => last=(last+1+timbre.Next(2))%3;
+    public void Strike(CardCombat.CardDef card,int amount,bool combo,bool overload)
+    {
+        if(overload){Voice("hit_heavy",.38f,.76f,.18f);return;}
+        bool multi=card!=null && card.HitsPerTick>0;
+        bool hammer=card!=null && card.Duration>=3 && !multi;
+        if(hammer || combo)
+        {
+            int v=Variant(ref lastMetal);
+            Voice("hit_heavy",.81f,.82f+v*.11f,.17f);
+            if(hammer)Voice(v==0?"door":v==1?"enemy_defend":"card_shield",.37f,.71f,.21f);
+            return;
+        }
+        int b=Variant(ref lastBlade);
+        if(card!=null && card.GaugeDamagePercent>0)
+        {
+            Voice("enemy_defend",.42f,1.19f+.15f*b,.22f);
+            Voice("hit",.65f,.85f,.12f);
+        }
+        else
+        {
+            Voice(amount>=10 && !multi?"hit_heavy":"hit",multi?.50f:.72f,(multi?1.20f:.93f)+.12f*b,.16f);
+            if(multi || b==1)Voice(b==0?"card_draw":"card_play",.26f,1.32f,.24f);
+        }
+    }
+    public void Hurt(int lost,bool field)
+    {
+        int v=Variant(ref lastWound);
+        if(field){Voice("hit_player",.35f,1.34f,-.15f);return;}
+        Voice("hit_player",.77f,(lost>=15?.69f:.91f)+v*.10f,-.20f);
+        if(lost>=15)Voice(v==1?"door":"hit_heavy",.36f,.74f,-.13f);
+    }
+    public void Shield(bool full)
+    {
+        int v=Variant(ref lastMetal);
+        Voice(full && v==1?"card_shield":"enemy_defend",full?.66f:.42f,(full?1.04f:.72f)+v*.12f,-.16f);
+        if(full && v==2)Voice("dial_Parry",.25f,1.2f,-.23f);
+    }
+
     public static bool TickSound { get; private set; }
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.BeforeSceneLoad)]
-    static void LoadTick() { TickSound = PlayerPrefs.GetInt("Shift.TickSound",1)!=0; }
+    static void LoadTick() { TickSound = PlayerPrefs.GetInt("Shift.TickSound",0)!=0; }
 
     public static void ToggleTick()
     {
@@ -143,12 +202,12 @@ public class BattleAudio : MonoBehaviour
     public void Signal(WatchCue cue,float gain)
     {
         if (sfxVolume <= .001f || (!TickSound && cue<=WatchCue.Tock)) return;
-        if(cue==WatchCue.Toll && !clipCache.ContainsKey("Audio/SFX/dial_Toll"))
+        if(cue>=WatchCue.Toll && !clipCache.ContainsKey("Audio/SFX/dial_"+cue))
         {
             float[] samples=WatchChime.Samples(cue);
-            var bell=AudioClip.Create("dial_Toll",samples.Length,1,WatchChime.Rate,false);
+            var bell=AudioClip.Create("dial_"+cue,samples.Length,1,WatchChime.Rate,false);
             bell.SetData(samples,0);
-            clipCache["Audio/SFX/dial_Toll"]=bell;
+            clipCache["Audio/SFX/dial_"+cue]=bell;
         }
         Play("dial_"+cue,gain);
     }
@@ -159,6 +218,7 @@ public class BattleAudio : MonoBehaviour
         if(doorKnock==null)return;
         AudioSource src = sfxSources[nextSource++ % SfxSourceCount];
         nextSource %= SfxSourceCount;
+        src.panStereo=0;
         src.pitch = pitch;
         src.volume = Mathf.Clamp01(sfxVolume * gain);
         src.clip = doorKnock;
@@ -203,6 +263,7 @@ public class BattleAudio : MonoBehaviour
     public void StopBgm(float fadeTime = 0.8f)
     {
         if (bgmSource == null || !bgmSource.isPlaying) return;
+        if(!string.IsNullOrEmpty(currentBgm))resume[currentBgm]=bgmSource.timeSamples;
         currentBgm = "";
         bgmSource.DOKill();
         var outgoing=bgmSource;
@@ -265,16 +326,16 @@ public class BattleAudio : MonoBehaviour
         switch (card.cardType)
         {
             case CardType.Shield:
-                Play("card_shield");
+                Play("card_shield",.4f);
                 break;
             case CardType.Heal:
-                Play("card_heal");
+                Play("card_play",.28f);
                 break;
             case CardType.Draw:
                 Play("card_draw");
                 break;
             default:
-                Play("card_play");
+                Play("card_play",.28f);
                 break;
         }
 
@@ -288,12 +349,13 @@ public class BattleAudio : MonoBehaviour
 
     private void OnCardsDrawn(int count)
     {
-        Play("card_draw", 0.8f);
+        Play("card_draw", .31f);
     }
 
     private void OnBattleEnded(bool win)
     {
-        Play(win ? "win" : "lose");
+        if(!win || GameManager.Instance && GameManager.Instance.currentEnemyLevel>=2)Play(win?"win":"lose",.64f);
+        else Play("print",.52f);
         DuckBgm(bgmVolume * 0.25f, 0.5f);
     }
 }

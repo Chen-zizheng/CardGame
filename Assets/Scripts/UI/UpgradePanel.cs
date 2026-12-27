@@ -26,8 +26,9 @@ public sealed class UpgradePanel : MonoBehaviour
         var p=Box(page,"Table",0,0,1560,911);
         InstrumentFace.Add(p,InstrumentFace.Style.Readout,Green);
         Label(p,"Title",enhance?"工作台    /    强化卡牌":"回收箱    /    移除卡牌",-411,382,637,73,37,Gold,TextAlignmentOptions.Left);
-        var policy=Label(p,"Cost",cost==0?"免费整备    ·    不消耗补给点":
-            "追加整备    ·    支付 "+cost+" 点    ·    余 "+(gm.currentGold-cost)+" 点",351,383,736,55,24,Green,TextAlignmentOptions.Right);
+        var price=Box(p,"Price",580,382,259,66);
+        InstrumentFace.Add(price,InstrumentFace.Style.Readout,cost>0?Gold:Green);
+        var policy=Label(price,"Cost",cost==0?"免费":cost+" 补给点",0,0,232,57,31,cost>0?Gold:Green);
         Rail(p,0,327,1455,Brass);
         Plate(p,"Divider",142,-34,1,642,Brass);
         var clip=Plate(p,"BenchScroll",-294,-6,831,591,Color.clear);
@@ -52,8 +53,7 @@ public sealed class UpgradePanel : MonoBehaviour
         refresh=()=>{
             int remaining=gm.currentGold-cost;
             ok.interactable=selected>=0 && remaining>=0;
-            if(cost>0)policy.text=remaining<0?"还差 "+(-remaining)+" 点    ·    按 M 打开股市":
-                "追加整备    ·    支付 "+cost+" 点    ·    余 "+remaining+" 点";
+            if(cost>0)policy.text=remaining<0?"补给点不足":cost+" 补给点";
         };
         CardData original=null;
         FiledCard pinned=null;
@@ -97,14 +97,14 @@ public sealed class UpgradePanel : MonoBehaviour
             print.name="WorkCard"+i;
             print.Face.anchorMin=print.Face.anchorMax=new Vector2(.5f,1);
             print.Face.anchoredPosition=new Vector2((i%4-1.5f)*202,-148-(i/4)*288);
-            bool selectable=enhance?!CardLibrary.IsUpgraded(def.Id):gm.playerDeck.Count>1;
+            bool selectable=enhance?!CardLibrary.IsUpgraded(def.Id):gm.playerDeck.Count>1 && (def.Kind!=CardKind.Attack || DeckNotes.Count(gm,d=>d.Kind==CardKind.Attack)>1);
             print.Button.interactable=selectable;
             if(!selectable){print.GetComponent<CanvasGroup>().alpha=.47f;continue;}
             print.Button.onClick.AddListener(()=>Inspect(print,index));
         }
-        text.text=enhance?"选择左侧一张未强化的牌，查看强化前后效果。":"选择左侧一张牌，确认后从本局牌组中移除。";
+        text.text=enhance?"选择要强化的牌":"至少保留一张攻击牌";
         var icon=Plate(preview,"Station",0,0,147,147,Gold);
-        icon.sprite=UiSkin.LoadSprite(enhance?"Art/Relics/gloves":"Art/Relics/bucket");
+        icon.sprite=RelicDraft.Art(enhance?"gloves":"bucket");
         icon.preserveAspect=true;
         Label(p,"ScrollGuide","共 "+gm.playerDeck.Count+" 张"+(gm.playerDeck.Count>8?"     ·     滚轮或拖动查看更多":""),-299,-375,709,55,22,Grey);
     }
@@ -130,7 +130,7 @@ public sealed class UpgradePanel : MonoBehaviour
         if (b.Cost != a.Cost) parts.Add("灵能消耗 " + a.Cost + " → " + b.Cost);
         if (b.SelfDamage != a.SelfDamage) parts.Add("失去生命 " + a.SelfDamage + " → " + b.SelfDamage);
         if (b.GaugeDamagePercent != a.GaugeDamagePercent)
-            parts.Add("回收倍率 " + (a.GaugeDamagePercent / 100f).ToString("0.##") + " → " + (b.GaugeDamagePercent / 100f).ToString("0.##"));
+            parts.Add("回收增伤 " + a.GaugeDamagePercent + "% → " + b.GaugeDamagePercent + "%");
 
         return parts.Count == 0 ? "强化后数值不变" : string.Join(" · ", parts.ToArray());
     }
